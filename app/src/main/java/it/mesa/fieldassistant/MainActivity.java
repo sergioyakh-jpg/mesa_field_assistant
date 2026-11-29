@@ -25,6 +25,9 @@ public class MainActivity extends Activity {
     private Store store;
     private FrameLayout root,drawer;
     private LinearLayout body;
+    private ScrollView mainScroll;
+    private int pairPage=0;
+    private static final int PAGE_SIZE=24;
     private String page="Home", selectedSession="", selectedJob="", docJob="";
     private String profile="";
     private boolean busy=false;
@@ -74,9 +77,9 @@ public class MainActivity extends Activity {
         try {change.run();store.save();}
         catch(Exception e){try{store.data=new JSONObject(previous);}catch(JSONException ignored){}throw new IllegalArgumentException(message(e),e);}
     }
-    private void apply(Runnable change){try{mutate(change);render();}catch(Exception e){error(e);}}
+    private void apply(Runnable change){try{int y=mainScroll==null?0:mainScroll.getScrollY();mutate(change);render();mainScroll.post(()->mainScroll.scrollTo(0,y));}catch(Exception e){error(e);}}
     private void go(String dest){page=dest;render();}
-    private void openSession(String id){selectedSession=id;go("Sessione");}
+    private void openSession(String id){selectedSession=id;pairPage=0;go("Sessione");}
     private void openJob(String id){selectedJob=id;go("Cantiere");}
     private void render(){
         if(store==null)return;
@@ -86,7 +89,7 @@ public class MainActivity extends Activity {
         TextView menu=text("☰",26,WHITE,true);menu.setGravity(Gravity.CENTER);menu.setContentDescription("Apri menu");bar.addView(menu,new LinearLayout.LayoutParams(dp(54),dp(57)));menu.setOnClickListener(v->toggleDrawer());
         TextView name=text(page.equals("Home")?"MESA Field Assistant":page,19,WHITE,true);bar.addView(name,new LinearLayout.LayoutParams(0,-2,1));
         TextView offline=text("●",14,0xffcbf0d7,false);offline.setContentDescription("Archivio locale");pad(offline,14);bar.addView(offline);add(shell,bar);
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));body=vertical();pad(body,12);scroll.addView(body);
+        ScrollView scroll=new ScrollView(this);mainScroll=scroll;scroll.setFillViewport(true);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));body=vertical();pad(body,12);scroll.addView(body);
         switch(page){
             case "Colorazioni": colors();break;
             case "Sessioni": sessionList();break;
@@ -163,10 +166,16 @@ public class MainActivity extends Activity {
         LinearLayout p=form();EditText name=field(p,"Nome sessione / elemento","",false);JobPicker jobs=new JobPicker(p,job);heading(p,"Cavo di alimentazione");CableForm cable=new CableForm(p,"N-",96);note(p,"Profilo FiberCop CREATION. Verifica fisicamente i colori del cavo.");
         dialog("Nuova sessione",p,"Crea",()->{FiberRules.Cable a=cable.read();if(a.name.equalsIgnoreCase("N-"))throw new IllegalArgumentException("Completa il nome N- del cavo");if(!a.name.toUpperCase(Locale.ROOT).startsWith("N-"))throw new IllegalArgumentException("Il cavo alimentazione FiberCop deve iniziare con N-");String id=Store.id();
             JSONObject s=Store.obj("id",id,"title",required(name),"job",jobs.value(),"profile",FiberRules.PROFILE,"source",Store.cable(a),"targets",new JSONArray(),"pairs",new JSONArray());
-            mutate(()->sessions().put(s));selectedSession=id;page="Sessione";});
+            mutate(()->sessions().put(s));selectedSession=id;pairPage=0;page="Sessione";});
     }
     private void addTarget(JSONObject s){
-        LinearLayout p=form();CableForm form=new CableForm(p,"",24);dialog("Aggiungi cavo di uscita",p,"Aggiungi",()->{FiberRules.Cable a=form.read();JSONObject o=Store.cable(a);Store.put(o,"id",Store.id());mutate(()->Store.array(s,"targets").put(o));});
+        LinearLayout p=form();CableForm form=new CableForm(p,"",24);
+        heading(p,"Prima associazione (facoltativa)");
+        EditText src=field(p,"FO iniziale alimentazione","1",true),dst=field(p,"FO iniziale destinazione","1",true),qty=field(p,"Quantità giunzioni (0 = solo cavo)","0",true);
+        dialog("Aggiungi cavo di uscita",p,"Aggiungi",()->{FiberRules.Cable a=form.read();JSONObject o=Store.cable(a);String id=Store.id();Store.put(o,"id",id);
+            int n=num(qty);if(n<0)throw new IllegalArgumentException("Quantità non valida");
+            List<FiberRules.Pair> plan=n==0?Collections.emptyList():pairRange(s,o,num(src),num(dst),n);
+            mutate(()->{Store.array(s,"targets").put(o);for(FiberRules.Pair x:plan)Store.array(s,"pairs").put(Store.obj("a",x.source,"b",x.target,"target",id,"done",false));});});
     }
     private void addPairs(JSONObject s,JSONObject selected){
         JSONArray targets=Store.array(s,"targets");if(targets.length()==0){addTarget(s);return;}LinearLayout p=form();FiberRules.Cable src=Store.readCable(s.optJSONObject("source"));
@@ -188,11 +197,14 @@ public class MainActivity extends Activity {
         heading(body,"Cavi di uscita · "+targets.length());
         for(int i=0;i<targets.length();i++){JSONObject t=Store.item(targets,i);FiberRules.Cable out=Store.readCable(t);LinearLayout tc=card(body);add(tc,text(out.name+" · "+out.total+" FO",18,INK,true));int n=0;for(int j=0;j<pairs.length();j++)if(t.optString("id").equals(Store.item(pairs,j).optString("target")))n++;note(tc,out.tubes+" × "+out.per+" · "+n+" giunzioni");action(tc,"+ Giunzioni su questo cavo",false,()->addPairs(s,t));if(n==0){final int ix=i;action(tc,"Rimuovi cavo",false,()->confirm("Rimuovi cavo?",out.name,()->apply(()->targets.remove(ix))));}}
         heading(body,"Giunzioni · "+pairs.length());note(body,"Cartelle ARLO: ordine di inserimento, massimo 8 posizioni. Verifica l'assegnazione fisica. Rimuovere una riga cambia l'ordine successivo.");
-        for(int i=0;i<pairs.length();i++){
+        pairPage=Math.min(pairPage,Math.max(0,(pairs.length()-1)/PAGE_SIZE));int first=pairPage*PAGE_SIZE,last=Math.min(pairs.length(),first+PAGE_SIZE);
+        if(pairs.length()>PAGE_SIZE){note(body,"Mostra "+(first+1)+"–"+last+" di "+pairs.length());if(pairPage>0)action(body,"← Giunzioni precedenti",false,()->{pairPage--;render();});}
+        for(int i=first;i<last;i++){
             final int ix=i;JSONObject x=Store.item(pairs,i);JSONObject t=Store.find(targets,x.optString("target"));FiberRules.Cable out=Store.readCable(t);LinearLayout row=card(body);add(row,text("#"+(i+1)+"  "+src.name+" → "+out.name,15,INK,true));fiberRow(row,FiberRules.at(src,x.optInt("a")),true);fiberRow(row,FiberRules.at(out,x.optInt("b")),true);note(row,FiberRules.tray(i+1));
             CheckBox check=new CheckBox(this);check.setText("Giunzione eseguita");check.setChecked(x.optBoolean("done"));add(row,check);check.setOnCheckedChangeListener((v,checked)->apply(()->Store.put(x,"done",checked)));
             action(row,"Rimuovi giunzione",false,()->confirm("Rimuovi giunzione?", "La posizione delle righe successive verrà ricalcolata.",()->apply(()->pairs.remove(ix))));
         }
+        if(last<pairs.length())action(body,"Altre giunzioni →",false,()->{pairPage++;render();});
         action(body,"Elimina sessione",false,()->confirm("Elimina sessione?",s.optString("title")+" — tutte le giunzioni saranno rimosse.",()->{apply(()->{for(int i=0;i<sessions().length();i++)if(Store.item(sessions(),i).optString("id").equals(s.optString("id"))){sessions().remove(i);break;}});go("Sessioni");}));
     }
     private void shareReport(JSONObject s){
@@ -247,7 +259,7 @@ public class MainActivity extends Activity {
         try{
             GetSignInWithGoogleOption option=new GetSignInWithGoogleOption.Builder(client).build();
             GetCredentialRequest req=new GetCredentialRequest.Builder().addCredentialOption(option).build();
-            CredentialManager.create(this).getCredentialAsync(this,req,new CancellationSignal(),getMainExecutor(),new CredentialManagerCallback<GetCredentialResponse,GetCredentialException>(){
+            CredentialManager.create(this).getCredentialAsync(this,req,new CancellationSignal(),this::runOnUiThread,new CredentialManagerCallback<GetCredentialResponse,GetCredentialException>(){
                 @Override public void onResult(GetCredentialResponse result){try{Credential credential=result.getCredential();if(!(credential instanceof CustomCredential)||!GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(credential.getType()))throw new IllegalArgumentException("Credenziale Google non riconosciuta");
                     GoogleIdTokenCredential google=GoogleIdTokenCredential.createFrom(credential.getData());profile=google.getId();getPreferences(0).edit().putString("profile",profile).apply();render();}catch(Exception e){error(e);}}
                 @Override public void onError(GetCredentialException e){error(e);}
