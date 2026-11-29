@@ -1,0 +1,22 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'it.mesa.fieldassistant'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'it.mesa.fieldassistant'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0'
+        def client = providers.gradleProperty('MESA_GOOGLE_CLIENT_ID').orElse('').get()
+        resValue 'string', 'google_client_id', client
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    implementation 'androidx.credentials:credentials:1.3.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.3.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+    implementation 'androidx.core:core:1.13.1'
+    testImplementation 'junit:junit:4.13.2'
+}

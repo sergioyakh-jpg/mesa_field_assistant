@@ -1,0 +1,267 @@
+package it.mesa.fieldassistant;
+
+import android.app.*;
+import android.content.*;
+import android.database.Cursor;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.*;
+import android.provider.OpenableColumns;
+import android.text.InputType;
+import android.view.*;
+import android.widget.*;
+import androidx.core.content.FileProvider;
+import androidx.credentials.*;
+import androidx.credentials.exceptions.GetCredentialException;
+import com.google.android.libraries.identity.googleid.*;
+import org.json.*;
+import java.io.*;
+import java.util.*;
+
+public class MainActivity extends Activity {
+    private static final int BLUE=0xff237ea8, INK=0xff182b37, MUTED=0xff657783, BG=0xfff0f3f6, WHITE=0xffffffff;
+    private static final int PICK_DOC=101, EXPORT=102, RESTORE=103;
+    private Store store;
+    private FrameLayout root,drawer;
+    private LinearLayout body;
+    private String page="Home", selectedSession="", selectedJob="", docJob="";
+    private String profile="";
+    private boolean busy=false;
+
+    @Override public void onCreate(Bundle b){
+        super.onCreate(b);
+        try {
+            store=new Store(this);
+            profile=getPreferences(0).getString("profile","");
+            if(b!=null){page=b.getString("page","Home");selectedSession=b.getString("session","");selectedJob=b.getString("job","");docJob=b.getString("docJob","");}
+            render();
+        }catch(Exception e){new AlertDialog.Builder(this).setTitle("Archivio non leggibile").setMessage("I dati non sono stati sovrascritti. "+message(e)).setPositiveButton("Chiudi",(d,w)->finish()).setCancelable(false).show();}
+    }
+    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("page",page);b.putString("session",selectedSession);b.putString("job",selectedJob);b.putString("docJob",docJob);}
+    private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    private LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
+    private LinearLayout horizontal(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
+    private GradientDrawable bg(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
+    private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(null,Typeface.BOLD);return t;}
+    private void pad(View v,int p){v.setPadding(dp(p),dp(p),dp(p),dp(p));}
+    private void add(LinearLayout parent,View v){parent.addView(v,new LinearLayout.LayoutParams(-1,-2));}
+    private void gap(LinearLayout parent,int n){View v=new View(this);parent.addView(v,new LinearLayout.LayoutParams(1,dp(n)));}
+    private void label(LinearLayout p,String s){add(p,text(s,13,MUTED,false));gap(p,4);}
+    private void heading(LinearLayout p,String s){gap(p,12);add(p,text(s,19,INK,true));gap(p,8);}
+    private void note(LinearLayout p,String s){TextView t=text(s,14,MUTED,false);t.setLineSpacing(dp(2),1);add(p,t);gap(p,8);}
+    private LinearLayout card(LinearLayout parent){LinearLayout c=vertical();c.setBackground(bg(WHITE,12));pad(c,14);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(10);parent.addView(c,p);return c;}
+    private TextView action(LinearLayout p,String s,boolean primary,Runnable run){TextView v=text(s,15,primary?WHITE:BLUE,true);v.setGravity(Gravity.CENTER_VERTICAL);v.setMinHeight(dp(48));v.setPadding(dp(13),dp(8),dp(13),dp(8));v.setBackground(bg(primary?BLUE:0xffe6f1f8,9));v.setClickable(true);v.setFocusable(true);v.setOnClickListener(x->{if(!busy)run.run();});LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(5);lp.bottomMargin=dp(4);p.addView(v,lp);return v;}
+    private EditText field(LinearLayout p,String hint,String value,boolean numeric){
+        label(p,hint);EditText e=new EditText(this);e.setSingleLine(true);e.setTextSize(16);e.setTextColor(INK);e.setHint(hint);e.setText(value);
+        e.setInputType(numeric?InputType.TYPE_CLASS_NUMBER:InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);add(p,e);gap(p,6);return e;
+    }
+    private Spinner spinner(LinearLayout p,String title,List<String> values){label(p,title);Spinner s=new Spinner(this);ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(a);s.setMinimumHeight(dp(48));add(p,s);gap(p,7);return s;}
+    private String str(EditText e){return e.getText().toString().trim();}
+    private int num(EditText e){try{return Integer.parseInt(str(e));}catch(Exception x){throw new IllegalArgumentException("Inserisci un numero valido in "+e.getHint());}}
+    private String required(EditText e){String s=str(e);if(s.isEmpty())throw new IllegalArgumentException(e.getHint()+" obbligatorio");return s;}
+    private String message(Throwable e){return e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}
+    private void error(Throwable e){new AlertDialog.Builder(this).setTitle("Controlla i dati").setMessage(message(e)).setPositiveButton("OK",null).show();}
+    private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
+    private JSONArray sessions(){return Store.array(store.data,"sessions");}
+    private JSONArray jobs(){return Store.array(store.data,"jobs");}
+    private JSONArray documents(){return Store.array(store.data,"documents");}
+    private JSONObject session(){return Store.find(sessions(),selectedSession);}
+    private JSONObject job(){return Store.find(jobs(),selectedJob);}
+    private String jobName(String id){JSONObject j=Store.find(jobs(),id);return j==null?"Senza cantiere":j.optString("name");}
+    private void mutate(Runnable change){
+        String previous=store.data.toString();
+        try {change.run();store.save();}
+        catch(Exception e){try{store.data=new JSONObject(previous);}catch(JSONException ignored){}throw new IllegalArgumentException(message(e),e);}
+    }
+    private void apply(Runnable change){try{mutate(change);render();}catch(Exception e){error(e);}}
+    private void go(String dest){page=dest;render();}
+    private void openSession(String id){selectedSession=id;go("Sessione");}
+    private void openJob(String id){selectedJob=id;go("Cantiere");}
+    private void render(){
+        if(store==null)return;
+        drawer=null;root=new FrameLayout(this);root.setBackgroundColor(BG);
+        LinearLayout shell=vertical();root.addView(shell,new FrameLayout.LayoutParams(-1,-1));setContentView(root);
+        LinearLayout bar=horizontal();bar.setBackgroundColor(BLUE);bar.setMinimumHeight(dp(57));
+        TextView menu=text("☰",26,WHITE,true);menu.setGravity(Gravity.CENTER);menu.setContentDescription("Apri menu");bar.addView(menu,new LinearLayout.LayoutParams(dp(54),dp(57)));menu.setOnClickListener(v->toggleDrawer());
+        TextView name=text(page.equals("Home")?"MESA Field Assistant":page,19,WHITE,true);bar.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        TextView offline=text("●",14,0xffcbf0d7,false);offline.setContentDescription("Archivio locale");pad(offline,14);bar.addView(offline);add(shell,bar);
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));body=vertical();pad(body,12);scroll.addView(body);
+        switch(page){
+            case "Colorazioni": colors();break;
+            case "Sessioni": sessionList();break;
+            case "Sessione": if(session()==null)sessionList();else sessionDetail(session());break;
+            case "Cantieri": jobList();break;
+            case "Cantiere": if(job()==null)jobList();else jobDetail(job());break;
+            case "Sinottici": diagrams();break;
+            case "Backup e account": backup();break;
+            default: home();
+        }
+    }
+    private void toggleDrawer(){
+        if(drawer!=null){root.removeView(drawer);drawer=null;return;}
+        drawer=new FrameLayout(this);drawer.setBackgroundColor(0x66000000);drawer.setOnClickListener(v->toggleDrawer());root.addView(drawer,new FrameLayout.LayoutParams(-1,-1));
+        ScrollView scroll=new ScrollView(this);FrameLayout.LayoutParams l=new FrameLayout.LayoutParams(Math.min(dp(304),getResources().getDisplayMetrics().widthPixels-dp(50)),-1,Gravity.START);drawer.addView(scroll,l);
+        LinearLayout panel=vertical();panel.setBackgroundColor(WHITE);panel.setClickable(true);scroll.addView(panel);LinearLayout banner=vertical();banner.setBackgroundColor(BLUE);pad(banner,22);add(banner,text("MESA",30,WHITE,true));add(banner,text("Field Assistant",18,WHITE,false));gap(banner,10);add(banner,text(profile.isEmpty()?"Modalità locale":profile,14,WHITE,false));add(panel,banner);
+        String[] pages={"Home","Colorazioni","Sessioni","Cantieri","Sinottici","Backup e account"};
+        String[] icons={"⌂","◉","⇄","▤","⌘","☁"};
+        for(int i=0;i<pages.length;i++){final String dest=pages[i];TextView item=text(icons[i]+"     "+dest,17,INK,false);item.setGravity(Gravity.CENTER_VERTICAL);item.setPadding(dp(20),0,dp(16),0);item.setMinHeight(dp(54));if(dest.equals(page))item.setBackgroundColor(0xffe6f1f8);add(panel,item);item.setOnClickListener(v->go(dest));}
+        gap(panel,16);TextView version=text("Versione 0.1.0 · archivio offline",12,MUTED,false);pad(version,20);add(panel,version);
+    }
+    @Override public void onBackPressed(){if(busy)return;if(drawer!=null){toggleDrawer();return;}if(page.equals("Sessione"))go("Sessioni");else if(page.equals("Cantiere"))go("Cantieri");else if(!page.equals("Home"))go("Home");else super.onBackPressed();}
+    private void home(){
+        LinearLayout c=card(body);add(c,text("Assistente di campo",24,INK,true));gap(c,5);note(c,"FiberCop · Giunzioni, cantieri e sinottici. Dati sul dispositivo.");
+        action(c,"+  Nuova sessione di giunzione",true,()->newSession(""));action(c,"Consulta colorazioni",false,()->go("Colorazioni"));
+        LinearLayout stats=card(body);int pairs=0,done=0;for(int i=0;i<sessions().length();i++){JSONArray a=Store.array(Store.item(sessions(),i),"pairs");pairs+=a.length();for(int j=0;j<a.length();j++)if(Store.item(a,j).optBoolean("done"))done++;}
+        add(stats,text(sessions().length()+" sessioni   ·   "+jobs().length()+" cantieri",19,INK,true));note(stats,done+" / "+pairs+" giunzioni eseguite");
+        action(stats,"Apri sessioni",false,()->go("Sessioni"));action(stats,"Gestisci cantieri",false,()->go("Cantieri"));
+        LinearLayout links=card(body);action(links,"Sinottici e documenti",false,()->go("Sinottici"));action(links,"Backup e account",false,()->go("Backup e account"));
+    }
+    private void colors(){
+        LinearLayout c=card(body);add(c,text("FiberCop",22,INK,true));note(c,FiberRules.PROFILE+"\nVerificare il cavo reale: la variante Marostica non è confermata.");
+        Spinner size=spinner(c,"Fibre per tubetto",Arrays.asList("12","24","36"));LinearLayout sample=vertical();add(c,sample);
+        Runnable update=()->{sample.removeAllViews();int per=Integer.parseInt(size.getSelectedItem().toString());FiberRules.Cable a=new FiberRules.Cable("T1",per,1,per);for(int i=1;i<=per;i++)fiberRow(sample,FiberRules.at(a,i),false);};
+        size.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){update.run();}public void onNothingSelected(AdapterView<?> p){}});update.run();
+        LinearLayout calc=card(body);add(calc,text("Calcolo numero / tubetto",19,INK,true));CableForm form=new CableForm(calc,"Cavo",96);EditText n=field(calc,"Numero fibra","1",true),t=field(calc,"Tubetto","1",true),p=field(calc,"Posizione nel tubetto","1",true);
+        LinearLayout output=vertical();action(calc,"Calcola da numero fibra",true,()->{try{FiberRules.Fiber f=FiberRules.at(form.read(),num(n));t.setText(""+f.tube);p.setText(""+f.position);output.removeAllViews();fiberRow(output,f,true);}catch(Exception e){error(e);}});
+        action(calc,"Calcola da tubetto e posizione",false,()->{try{FiberRules.Cable a=form.read();int x=FiberRules.number(a,num(t),num(p));n.setText(""+x);output.removeAllViews();fiberRow(output,FiberRules.at(a,x),true);}catch(Exception e){error(e);}});add(calc,output);
+    }
+    private void fiberRow(LinearLayout parent,FiberRules.Fiber f,boolean full){LinearLayout row=horizontal();row.setMinimumHeight(dp(34));Swatch sw=new Swatch(f);row.addView(sw,new LinearLayout.LayoutParams(dp(64),dp(23)));TextView t=text(full?f.description():String.format(Locale.ITALY,"%02d  ·  %s",f.position,f.name),14,INK,false);t.setPadding(dp(10),dp(4),0,dp(4));row.addView(t,new LinearLayout.LayoutParams(0,-2,1));add(parent,row);}
+    private final class Swatch extends View{
+        final FiberRules.Fiber f;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);Swatch(FiberRules.Fiber f){super(MainActivity.this);this.f=f;setContentDescription(f.name);}
+        @Override protected void onDraw(Canvas c){super.onDraw(c);float left=dp(2),right=getWidth()-dp(2),top=dp(5),bottom=getHeight()-dp(5);RectF r=new RectF(left,top,right,bottom);
+            p.setStyle(Paint.Style.FILL);p.setColor(f.color);c.drawRoundRect(r,dp(5),dp(5),p);
+            if(f.transparent){p.setColor(0xffd0dbe0);for(float x=left+dp(5);x<right-dp(4);x+=dp(8))c.drawRect(x,top,x+dp(3),bottom,p);}
+            p.setColor(0xff101010);for(int j=1;j<=3&&f.marks>0;j++){float x=left+(right-left)*j/4f;c.drawRect(x,top,x+dp(2),bottom,p);if(f.marks==2)c.drawRect(x+dp(4),top,x+dp(6),bottom,p);}
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));p.setColor(0xff9aa9b3);c.drawRoundRect(r,dp(5),dp(5),p);p.setStyle(Paint.Style.FILL);}
+    }
+    private class CableForm{
+        final EditText name,total,tubes;final Spinner per;
+        CableForm(LinearLayout p,String n,int fo){
+            name=field(p,"Identificativo cavo",n,false);total=field(p,"Fibre totali",String.valueOf(fo),true);
+            int def=FiberRules.defaultPer(fo);tubes=field(p,"Numero tubetti",String.valueOf(fo/def),true);per=spinner(p,"Fibre per tubetto",Arrays.asList("12","24","36"));per.setSelection(def==24?1:0);
+            action(p,"Ricalcola numero tubetti",false,()->{try{int x=num(total),cap=Integer.parseInt(per.getSelectedItem().toString());if(x<=0||x%cap!=0)throw new IllegalArgumentException("Totale non divisibile per capienza");tubes.setText(""+x/cap);}catch(Exception e){error(e);}});
+        }
+        FiberRules.Cable read(){return new FiberRules.Cable(required(name),num(total),num(tubes),Integer.parseInt(per.getSelectedItem().toString()));}
+    }
+    private LinearLayout form(){LinearLayout p=vertical();pad(p,16);return p;}
+    private void dialog(String title,LinearLayout content,String positive,Runnable submit){
+        ScrollView sc=new ScrollView(this);sc.addView(content);AlertDialog d=new AlertDialog.Builder(this).setTitle(title).setView(sc).setNegativeButton("Annulla",null).setPositiveButton(positive,null).create();d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{try{submit.run();d.dismiss();render();}catch(Exception e){error(e);}}));d.show();
+    }
+    private void confirm(String title,String message,Runnable run){new AlertDialog.Builder(this).setTitle(title).setMessage(message).setNegativeButton("Annulla",null).setPositiveButton("Conferma",(d,w)->run.run()).show();}
+    private class JobPicker{
+        final Spinner spinner;final List<String> ids=new ArrayList<>();
+        JobPicker(LinearLayout p,String selected){List<String> names=new ArrayList<>();ids.add("");names.add("Senza cantiere");int position=0;for(int i=0;i<jobs().length();i++){JSONObject j=Store.item(jobs(),i);String id=j.optString("id");ids.add(id);names.add(j.optString("name")+" · "+j.optString("city"));if(id.equals(selected))position=ids.size()-1;}spinner=MainActivity.this.spinner(p,"Cantiere",names);spinner.setSelection(position);}
+        String value(){return ids.get(spinner.getSelectedItemPosition());}
+    }
+    private void sessionList(){
+        action(body,"+ Nuova sessione",true,()->newSession(""));
+        if(sessions().length()==0)note(body,"Nessuna sessione. Inizia inserendo il cavo di alimentazione.");
+        for(int i=sessions().length()-1;i>=0;i--){JSONObject s=Store.item(sessions(),i);String id=s.optString("id");LinearLayout c=card(body);add(c,text(s.optString("title"),19,INK,true));FiberRules.Cable a=Store.readCable(s.optJSONObject("source"));note(c,a.name+" · "+a.total+" FO · "+jobName(s.optString("job"))+"\n"+Store.array(s,"pairs").length()+" giunzioni");action(c,"Apri sessione",false,()->openSession(id));}
+    }
+    private void newSession(String job){
+        LinearLayout p=form();EditText name=field(p,"Nome sessione / elemento","",false);JobPicker jobs=new JobPicker(p,job);heading(p,"Cavo di alimentazione");CableForm cable=new CableForm(p,"N-",96);note(p,"Profilo FiberCop CREATION. Verifica fisicamente i colori del cavo.");
+        dialog("Nuova sessione",p,"Crea",()->{FiberRules.Cable a=cable.read();if(a.name.equalsIgnoreCase("N-"))throw new IllegalArgumentException("Completa il nome N- del cavo");if(!a.name.toUpperCase(Locale.ROOT).startsWith("N-"))throw new IllegalArgumentException("Il cavo alimentazione FiberCop deve iniziare con N-");String id=Store.id();
+            JSONObject s=Store.obj("id",id,"title",required(name),"job",jobs.value(),"profile",FiberRules.PROFILE,"source",Store.cable(a),"targets",new JSONArray(),"pairs",new JSONArray());
+            mutate(()->sessions().put(s));selectedSession=id;page="Sessione";});
+    }
+    private void addTarget(JSONObject s){
+        LinearLayout p=form();CableForm form=new CableForm(p,"",24);dialog("Aggiungi cavo di uscita",p,"Aggiungi",()->{FiberRules.Cable a=form.read();JSONObject o=Store.cable(a);Store.put(o,"id",Store.id());mutate(()->Store.array(s,"targets").put(o));});
+    }
+    private void addPairs(JSONObject s,JSONObject selected){
+        JSONArray targets=Store.array(s,"targets");if(targets.length()==0){addTarget(s);return;}LinearLayout p=form();FiberRules.Cable src=Store.readCable(s.optJSONObject("source"));
+        note(p,"Alimentazione: "+src.name+" · "+src.total+" FO");List<String> options=new ArrayList<>();int select=0;for(int i=0;i<targets.length();i++){JSONObject t=Store.item(targets,i);FiberRules.Cable c=Store.readCable(t);options.add(c.name+" · "+c.total+" FO");if(t==selected)select=i;}
+        Spinner target=spinner(p,"Cavo da giuntare",options);target.setSelection(select);
+        EditText a=field(p,"FO iniziale alimentazione","1",true),b=field(p,"FO iniziale destinazione","1",true),count=field(p,"Quantità giunzioni consecutive","1",true);
+        LinearLayout preview=vertical();action(p,"Anteprima",false,()->{try{JSONObject t=Store.item(targets,target.getSelectedItemPosition());List<FiberRules.Pair> r=pairRange(s,t,num(a),num(b),num(count));preview.removeAllViews();note(preview,r.size()+" giunzioni valide. Prima e ultima:");FiberRules.Pair first=r.get(0),last=r.get(r.size()-1);fiberRow(preview,FiberRules.at(src,first.source),true);fiberRow(preview,FiberRules.at(Store.readCable(t),first.target),true);if(r.size()>1){fiberRow(preview,FiberRules.at(src,last.source),true);fiberRow(preview,FiberRules.at(Store.readCable(t),last.target),true);}}catch(Exception e){preview.removeAllViews();error(e);}});add(p,preview);
+        dialog("Associa fibre",p,"Salva",()->{JSONObject t=Store.item(targets,target.getSelectedItemPosition());String id=t.optString("id");List<FiberRules.Pair> r=pairRange(s,t,num(a),num(b),num(count));mutate(()->{for(FiberRules.Pair x:r)Store.array(s,"pairs").put(Store.obj("a",x.source,"b",x.target,"target",id,"done",false));});});
+    }
+    private List<FiberRules.Pair> pairRange(JSONObject s,JSONObject t,int a,int b,int count){
+        Set<Integer> used=new HashSet<>(),out=new HashSet<>();JSONArray pairs=Store.array(s,"pairs");for(int i=0;i<pairs.length();i++){JSONObject x=Store.item(pairs,i);used.add(x.optInt("a"));if(t.optString("id").equals(x.optString("target")))out.add(x.optInt("b"));}
+        return FiberRules.range(Store.readCable(s.optJSONObject("source")),Store.readCable(t),a,b,count,used,out);
+    }
+    private void sessionDetail(JSONObject s){
+        FiberRules.Cable src=Store.readCable(s.optJSONObject("source"));JSONArray targets=Store.array(s,"targets"),pairs=Store.array(s,"pairs");int done=0;
+        for(int i=0;i<pairs.length();i++)if(Store.item(pairs,i).optBoolean("done"))done++;
+        LinearLayout c=card(body);add(c,text(s.optString("title"),23,INK,true));note(c,jobName(s.optString("job"))+" · "+s.optString("profile"));add(c,text(src.name+" · "+src.total+" FO",20,BLUE,true));note(c,src.tubes+" tubetti × "+src.per+" fibre · "+(src.total-pairs.length())+" FO libere nella sessione");add(c,text(done+" / "+pairs.length()+" eseguite",18,INK,true));ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(Math.max(1,pairs.length()));progress.setProgress(done);add(c,progress);
+        action(c,"+ Cavo da giuntare",true,()->addTarget(s));action(c,"+ Associa fibre",false,()->addPairs(s,null));action(c,"Esporta riepilogo testuale",false,()->shareReport(s));action(c,"← Tutte le sessioni",false,()->go("Sessioni"));
+        heading(body,"Cavi di uscita · "+targets.length());
+        for(int i=0;i<targets.length();i++){JSONObject t=Store.item(targets,i);FiberRules.Cable out=Store.readCable(t);LinearLayout tc=card(body);add(tc,text(out.name+" · "+out.total+" FO",18,INK,true));int n=0;for(int j=0;j<pairs.length();j++)if(t.optString("id").equals(Store.item(pairs,j).optString("target")))n++;note(tc,out.tubes+" × "+out.per+" · "+n+" giunzioni");action(tc,"+ Giunzioni su questo cavo",false,()->addPairs(s,t));if(n==0){final int ix=i;action(tc,"Rimuovi cavo",false,()->confirm("Rimuovi cavo?",out.name,()->apply(()->targets.remove(ix))));}}
+        heading(body,"Giunzioni · "+pairs.length());note(body,"Cartelle ARLO: ordine di inserimento, massimo 8 posizioni. Verifica l'assegnazione fisica. Rimuovere una riga cambia l'ordine successivo.");
+        for(int i=0;i<pairs.length();i++){
+            final int ix=i;JSONObject x=Store.item(pairs,i);JSONObject t=Store.find(targets,x.optString("target"));FiberRules.Cable out=Store.readCable(t);LinearLayout row=card(body);add(row,text("#"+(i+1)+"  "+src.name+" → "+out.name,15,INK,true));fiberRow(row,FiberRules.at(src,x.optInt("a")),true);fiberRow(row,FiberRules.at(out,x.optInt("b")),true);note(row,FiberRules.tray(i+1));
+            CheckBox check=new CheckBox(this);check.setText("Giunzione eseguita");check.setChecked(x.optBoolean("done"));add(row,check);check.setOnCheckedChangeListener((v,checked)->apply(()->Store.put(x,"done",checked)));
+            action(row,"Rimuovi giunzione",false,()->confirm("Rimuovi giunzione?", "La posizione delle righe successive verrà ricalcolata.",()->apply(()->pairs.remove(ix))));
+        }
+        action(body,"Elimina sessione",false,()->confirm("Elimina sessione?",s.optString("title")+" — tutte le giunzioni saranno rimosse.",()->{apply(()->{for(int i=0;i<sessions().length();i++)if(Store.item(sessions(),i).optString("id").equals(s.optString("id"))){sessions().remove(i);break;}});go("Sessioni");}));
+    }
+    private void shareReport(JSONObject s){
+        FiberRules.Cable src=Store.readCable(s.optJSONObject("source"));StringBuilder b=new StringBuilder("MESA Field Assistant\n").append(s.optString("title")).append("\n").append(jobName(s.optString("job"))).append("\nAlimentazione: ").append(src.name).append(" / ").append(src.total).append(" FO\n");
+        JSONArray a=Store.array(s,"pairs"),targets=Store.array(s,"targets");
+        for(int i=0;i<a.length();i++){JSONObject x=Store.item(a,i);FiberRules.Cable t=Store.readCable(Store.find(targets,x.optString("target")));b.append(i+1).append(". ").append(FiberRules.at(src,x.optInt("a")).description()).append(" → ").append(t.name).append(" ").append(FiberRules.at(t,x.optInt("b")).description()).append(" | ").append(x.optBoolean("done")?"Eseguita":"Prevista").append("\n");}
+        Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,b.toString());startActivity(Intent.createChooser(send,"Condividi riepilogo"));
+    }
+    private void jobList(){
+        action(body,"+ Nuovo cantiere",true,this::newJob);if(jobs().length()==0)note(body,"Crea un cantiere per raccogliere sessioni, chiusure e documenti.");
+        for(int i=jobs().length()-1;i>=0;i--){JSONObject j=Store.item(jobs(),i);LinearLayout c=card(body);add(c,text(j.optString("name"),20,INK,true));note(c,j.optString("city")+" · "+j.optString("status","Aperto"));action(c,"Apri cantiere",false,()->openJob(j.optString("id")));}
+    }
+    private void newJob(){
+        LinearLayout p=form();EditText title=field(p,"Nome / codice cantiere","",false),city=field(p,"Comune","",false),notes=field(p,"Note / commessa","",false);
+        dialog("Nuovo cantiere",p,"Crea",()->{String id=Store.id();JSONObject j=Store.obj("id",id,"name",required(title),"city",required(city),"notes",str(notes),"status","Aperto","closures",new JSONArray());mutate(()->jobs().put(j));selectedJob=id;page="Cantiere";});
+    }
+    private void jobDetail(JSONObject j){
+        LinearLayout c=card(body);add(c,text(j.optString("name"),23,INK,true));note(c,j.optString("city")+" · "+j.optString("status","Aperto")+"\n"+j.optString("notes"));
+        action(c,"+ Sessione di giunzione",true,()->newSession(j.optString("id")));action(c,"+ Registra lavorazione / chiusura",false,()->newClosure(j));action(c,"+ Carica sinottico o foto",false,()->pickDoc(j.optString("id")));action(c,j.optString("status").equals("Chiuso")?"Riapri cantiere":"Chiudi cantiere",false,()->confirm("Cambia stato cantiere?","Le registrazioni restano archiviate.",()->apply(()->Store.put(j,"status",j.optString("status").equals("Chiuso")?"Aperto":"Chiuso"))));
+        heading(body,"Sessioni collegate");for(int i=0;i<sessions().length();i++){JSONObject s=Store.item(sessions(),i);if(j.optString("id").equals(s.optString("job"))){LinearLayout x=card(body);action(x,s.optString("title")+" · "+Store.array(s,"pairs").length()+" FO",false,()->openSession(s.optString("id")));}}
+        heading(body,"Lavorazioni / chiusure");JSONArray a=j.optJSONArray("closures");if(a!=null)for(int i=0;i<a.length();i++){JSONObject x=Store.item(a,i);final int index=i;LinearLayout r=card(body);add(r,text(x.optString("type")+" · "+x.optString("element"),18,INK,true));note(r,x.optString("cable")+" · "+x.optInt("joints")+" giunzioni\n"+x.optString("work")+"\n"+x.optString("date"));CheckBox done=new CheckBox(this);done.setText("Chiusura completata");done.setChecked(x.optBoolean("done"));add(r,done);done.setOnCheckedChangeListener((v,b)->apply(()->Store.put(x,"done",b)));action(r,"Rimuovi registrazione",false,()->confirm("Rimuovere lavorazione?",x.optString("element"),()->apply(()->a.remove(index))));}
+        heading(body,"Documenti");docList(j.optString("id"));
+    }
+    private void newClosure(JSONObject j){
+        LinearLayout p=form();Spinner type=spinner(p,"Tipo elemento",Arrays.asList("ROE","PTE","Giunto di linea","Muffola","ARLO","PFS","Altro"));
+        EditText element=field(p,"Codice elemento / indirizzo","",false),cable=field(p,"Cavo / attestazione / spillamento","",false),count=field(p,"Numero giunzioni","0",true),work=field(p,"Lavorazione e note","",false);
+        dialog("Registra lavorazione",p,"Salva",()->{int n=num(count);if(n<0||n>10000)throw new IllegalArgumentException("Quantità non valida");JSONObject x=Store.obj("type",type.getSelectedItem().toString(),"element",required(element),"cable",str(cable),"joints",n,"work",required(work),"date",new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm",Locale.ITALY).format(new Date()),"done",false);mutate(()->{JSONArray a=j.optJSONArray("closures");if(a==null){a=new JSONArray();Store.put(j,"closures",a);}a.put(x);});});
+    }
+    private void diagrams(){
+        action(body,"+ Importa PDF o immagine",true,()->pickDoc(""));heading(body,"Sinottici virtuali");note(body,"Schema a stella generato dalle giunzioni. Non sostituisce una planimetria di rete.");
+        for(int i=0;i<sessions().length();i++){JSONObject s=Store.item(sessions(),i);LinearLayout c=card(body);add(c,text(s.optString("title"),19,INK,true));FiberRules.Cable a=Store.readCable(s.optJSONObject("source"));TextView source=text(a.name+" · "+a.total+" FO",17,WHITE,true);pad(source,12);source.setGravity(Gravity.CENTER);source.setBackground(bg(BLUE,8));add(c,source);JSONArray targets=Store.array(s,"targets"),pairs=Store.array(s,"pairs");
+            for(int j=0;j<targets.length();j++){JSONObject t=Store.item(targets,j);FiberRules.Cable target=Store.readCable(t);int n=0,done=0;for(int k=0;k<pairs.length();k++){JSONObject x=Store.item(pairs,k);if(t.optString("id").equals(x.optString("target"))){n++;if(x.optBoolean("done"))done++;}}
+                TextView branch=text("│\n├── "+target.name+" · "+target.total+" FO\n     "+done+"/"+n+" giunzioni",15,INK,false);pad(branch,8);add(c,branch);}
+            action(c,"Apri dettaglio fibre",false,()->openSession(s.optString("id")));
+        }
+        heading(body,"Documenti importati");docList(null);
+    }
+    private void docList(String filter){for(int i=0;i<documents().length();i++){JSONObject d=Store.item(documents(),i);if(filter!=null&&!filter.equals(d.optString("job")))continue;LinearLayout r=card(body);add(r,text(d.optString("name"),17,INK,true));note(r,jobName(d.optString("job")));action(r,"Apri documento",false,()->openDoc(d));final int idx=i;action(r,"Elimina allegato",false,()->confirm("Eliminare allegato?",d.optString("name"),()->{try{File f=store.file(d);mutate(()->documents().remove(idx));f.delete();render();}catch(Exception e){error(e);}}));}}
+    private void pickDoc(String job){docJob=job;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/pdf","image/*"});startActivityForResult(i,PICK_DOC);}
+    private void openDoc(JSONObject d){try{File f=store.file(d);if(!f.isFile())throw new IOException("Documento mancante");Uri uri=FileProvider.getUriForFile(this,getPackageName()+".files",f);Intent i=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,d.optString("mime","application/pdf")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(i,"Apri sinottico"));}catch(Exception e){error(e);}}
+    private String displayName(Uri u){try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return c.getString(0);}catch(Exception ignored){}return "Documento";}
+    private void backup(){
+        LinearLayout c=card(body);add(c,text("Account Google",21,INK,true));note(c,profile.isEmpty()?"Modalità locale · nessun account collegato":profile+" · profilo locale");
+        action(c,"Accedi con Google",true,this::googleSignIn);if(!profile.isEmpty())action(c,"Rimuovi profilo locale",false,()->{profile="";getPreferences(0).edit().remove("profile").apply();render();});
+        note(c,"Serve il client OAuth del progetto. Il profilo non costituisce un'autenticazione server e non separa gli archivi locali.");
+        LinearLayout b=card(body);add(b,text("Backup e ripristino",21,INK,true));note(b,"Esporta un archivio ZIP con cantieri, sessioni e allegati. Scegli Google Drive nel selettore Android se disponibile. Nessuna sincronizzazione automatica; l'archivio non è cifrato.");
+        action(b,"Esporta backup ZIP",true,()->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"MESA-backup-"+new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.ITALY).format(new Date())+".zip");startActivityForResult(i,EXPORT);});
+        action(b,"Ripristina da backup",false,()->confirm("Sostituire archivio locale?","Il ripristino sostituirà tutte le sessioni, i cantieri e gli allegati attuali. Esporta prima una copia.",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE),RESTORE)));
+    }
+    private void googleSignIn(){
+        String client=getString(R.string.google_client_id).trim();if(client.isEmpty()){error(new IllegalArgumentException("Configura MESA_GOOGLE_CLIENT_ID e SHA-1 in Google Cloud; istruzioni nel README."));return;}
+        try{
+            GetSignInWithGoogleOption option=new GetSignInWithGoogleOption.Builder(client).build();
+            GetCredentialRequest req=new GetCredentialRequest.Builder().addCredentialOption(option).build();
+            CredentialManager.create(this).getCredentialAsync(this,req,new CancellationSignal(),getMainExecutor(),new CredentialManagerCallback<GetCredentialResponse,GetCredentialException>(){
+                @Override public void onResult(GetCredentialResponse result){try{Credential credential=result.getCredential();if(!(credential instanceof CustomCredential)||!GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(credential.getType()))throw new IllegalArgumentException("Credenziale Google non riconosciuta");
+                    GoogleIdTokenCredential google=GoogleIdTokenCredential.createFrom(credential.getData());profile=google.getId();getPreferences(0).edit().putString("profile",profile).apply();render();}catch(Exception e){error(e);}}
+                @Override public void onError(GetCredentialException e){error(e);}
+            });
+        }catch(Exception e){error(e);}
+    }
+    private interface IO {void run() throws Exception;}
+    private void io(String title,IO work){if(busy)return;busy=true;ProgressDialog d=new ProgressDialog(this);d.setMessage(title);d.setCancelable(false);d.show();
+        new Thread(()->{Exception problem=null;try{work.run();}catch(Exception e){problem=e;}final Exception error=problem;runOnUiThread(()->{busy=false;if(isFinishing()||isDestroyed())return;d.dismiss();render();if(error!=null)error(error);else toast("Operazione completata");});}).start();
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);if(result!=RESULT_OK||data==null||data.getData()==null||store==null)return;Uri uri=data.getData();
+        if(request==EXPORT){io("Esportazione backup…",()->store.exportZip(getContentResolver().openOutputStream(uri)));return;}
+        if(request==RESTORE){io("Ripristino backup…",()->store.restore(getContentResolver().openInputStream(uri)));return;}
+        if(request==PICK_DOC){String mime=getContentResolver().getType(uri);if(mime==null||!(mime.equals("application/pdf")||mime.startsWith("image/"))){error(new IllegalArgumentException("Scegli un PDF o un'immagine"));return;}String name=displayName(uri),job=docJob;io("Importazione documento…",()->{String file=store.addDocument(getContentResolver().openInputStream(uri));try{mutate(()->documents().put(Store.obj("id",Store.id(),"name",name,"mime",mime,"file",file,"job",job)));}catch(Exception e){new File(store.docs,file).delete();throw e;}});}
+    }
+}
