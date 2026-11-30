@@ -40,13 +40,13 @@ public class MainActivity extends Activity {
     private boolean busy=false;
 
     @Override public void onCreate(Bundle b){
-        dark=getPreferences(0).getBoolean("dark",true);setTheme(dark?R.style.AppThemeDark:R.style.AppTheme);super.onCreate(b);loadPalette();
+        dark=getSharedPreferences("MainActivity",MODE_PRIVATE).getBoolean("dark",true);setTheme(dark?R.style.AppThemeDark:R.style.AppTheme);super.onCreate(b);loadPalette();
         try {
             store=new Store(this);
             gpsCamera=new GpsCamera(this,b);driveSync=new DriveSync(this,store,b);
-            profile=getPreferences(0).getString("profile","");googleConnected=getPreferences(0).getBoolean("googleConnected",false)&&!profile.isEmpty();
+            profile=getSharedPreferences("MainActivity",MODE_PRIVATE).getString("profile","");googleConnected=getSharedPreferences("MainActivity",MODE_PRIVATE).getBoolean("googleConnected",false)&&!profile.isEmpty();
             if(b!=null){page=b.getString("page","Home");selectedSession=b.getString("session","");selectedJob=b.getString("job","");docJob=b.getString("docJob","");selectedElement=b.getString("element","");docElement=b.getString("docElement","");docKind=b.getString("docKind","Documento");}
-            if(b==null){starting=true;setContentView(new FusionSplash(this,dark,BLUE));new Handler(Looper.getMainLooper()).postDelayed(()->{if(isFinishing()||isDestroyed())return;starting=false;render();if(!googleConnected&&!getPreferences(0).getBoolean("onboardingSeen",false))onboarding();},1550);}else render();
+            if(b==null&&getIntent().hasExtra("mesaPage")){page=getIntent().getStringExtra("mesaPage");render();if(getIntent().getBooleanExtra("mesaOnboard",false)&&!googleConnected&&!getSharedPreferences("MainActivity",MODE_PRIVATE).getBoolean("onboardingSeen",false))onboarding();}else if(b==null){starting=true;setContentView(new FusionSplash(this,dark,BLUE));new Handler(Looper.getMainLooper()).postDelayed(()->{if(isFinishing()||isDestroyed())return;starting=false;render();if(!googleConnected&&!getSharedPreferences("MainActivity",MODE_PRIVATE).getBoolean("onboardingSeen",false))onboarding();},1550);}else render();
         }catch(Exception e){new AlertDialog.Builder(this).setTitle("Archivio non leggibile").setMessage("I dati non sono stati sovrascritti. "+message(e)).setPositiveButton("Chiudi",(d,w)->finish()).setCancelable(false).show();}
     }
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("page",page);b.putString("session",selectedSession);b.putString("job",selectedJob);b.putString("docJob",docJob);b.putString("element",selectedElement);b.putString("docElement",docElement);b.putString("docKind",docKind);if(gpsCamera!=null)gpsCamera.saveState(b);if(driveSync!=null)driveSync.saveState(b);}
@@ -124,7 +124,7 @@ public class MainActivity extends Activity {
         for(int i=0;i<pages.length;i++){final String dest=pages[i];TextView item=text(icons[i]+"     "+dest,17,INK,false);item.setGravity(Gravity.CENTER_VERTICAL);item.setPadding(dp(20),0,dp(16),0);item.setMinHeight(dp(54));if(dest.equals(page))item.setBackgroundColor(SOFT);add(panel,item);item.setOnClickListener(v->go(dest));}
         gap(panel,16);TextView version=text("Versione 0.4.0 · archivio offline",12,MUTED,false);pad(version,20);add(panel,version);
     }
-    @Override public void onBackPressed(){if(busy||starting)return;if(drawer!=null){toggleDrawer();return;}if(page.equals("Sessione"))go("Sessioni");else if(page.equals("Elemento")||page.equals("Editor sinottico")||page.equals("Mappatura"))go("Cantiere");else if(page.equals("Cantiere"))go("Cantieri");else if(!page.equals("Home"))go("Home");else super.onBackPressed();}
+    @Override public void onBackPressed(){if(busy||starting)return;if(drawer!=null){toggleDrawer();return;}if(page.equals("Sessione"))go("Sessioni");else if(page.equals("Elemento")||page.equals("Editor sinottico")||page.equals("Mappatura"))go("Cantiere");else if(page.equals("Cantiere"))go("Cantieri");else if(getIntent().hasExtra("mesaPage"))finish();else if(!page.equals("Home"))go("Home");else super.onBackPressed();}
     private void home(){
         LinearLayout c=card(body);add(c,text("Assistente di campo",24,INK,true));gap(c,5);note(c,"FiberCop · Giunzioni, cantieri e sinottici. Dati sul dispositivo.");
         action(c,"+  Nuova sessione di giunzione",true,()->newSession(""));action(c,"Consulta colorazioni",false,()->go("Colorazioni"));
@@ -268,10 +268,10 @@ public class MainActivity extends Activity {
     private String displayName(Uri u){try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return c.getString(0);}catch(Exception ignored){}return "Documento";}
     private void backup(){
         LinearLayout c=card(body);add(c,text("Account Google",21,INK,true));note(c,profile.isEmpty()?"Modalità locale · nessun account collegato":profile+" · profilo locale");
-        action(c,"Accedi con Google",true,this::googleSignIn);if(!profile.isEmpty())action(c,"Rimuovi profilo locale",false,()->{profile="";googleConnected=false;getPreferences(0).edit().remove("profile").remove("googleConnected").apply();render();});
+        action(c,"Accedi con Google",true,this::googleSignIn);if(!profile.isEmpty())action(c,"Rimuovi profilo locale",false,()->{profile="";googleConnected=false;getSharedPreferences("MainActivity",MODE_PRIVATE).edit().remove("profile").remove("googleConnected").apply();render();});
         note(c,"Serve il client OAuth del progetto. Il profilo non costituisce un'autenticazione server e non separa gli archivi locali.");
         LinearLayout b=card(body);add(b,text("Backup e ripristino",21,INK,true));note(b,"ZIP con cantieri, sinottici e allegati autorizzati. Le foto escluse restano solo sul dispositivo. Archivio non cifrato.");
-        action(b,"Sincronizza cartella Google Drive",true,()->cloud(false));note(b,"Ultima sincronizzazione: "+getPreferences(0).getString("driveLast","mai"));action(b,"Ripristina ultimo backup Drive",false,()->confirm("Sostituire archivio locale?","Le foto escluse dal backup non saranno ripristinate. Esporta prima una copia locale.",()->cloud(true)));action(b,"Esporta backup ZIP",false,()->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"MESA-backup-"+new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.ITALY).format(new Date())+".zip");startActivityForResult(i,EXPORT);});
+        action(b,"Sincronizza cartella Google Drive",true,()->cloud(false));note(b,"Ultima sincronizzazione: "+getSharedPreferences("MainActivity",MODE_PRIVATE).getString("driveLast","mai"));action(b,"Ripristina ultimo backup Drive",false,()->confirm("Sostituire archivio locale?","Le foto escluse dal backup non saranno ripristinate. Esporta prima una copia locale.",()->cloud(true)));action(b,"Esporta backup ZIP",false,()->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"MESA-backup-"+new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.ITALY).format(new Date())+".zip");startActivityForResult(i,EXPORT);});
         action(b,"Ripristina da backup",false,()->confirm("Sostituire archivio locale?","Il ripristino sostituirà tutte le sessioni, i cantieri e gli allegati attuali. Esporta prima una copia.",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE),RESTORE)));
     }
     private void googleSignIn(){
@@ -281,7 +281,7 @@ public class MainActivity extends Activity {
             GetCredentialRequest req=new GetCredentialRequest.Builder().addCredentialOption(option).build();
             CredentialManager.create(this).getCredentialAsync(this,req,new CancellationSignal(),this::runOnUiThread,new CredentialManagerCallback<GetCredentialResponse,GetCredentialException>(){
                 @Override public void onResult(GetCredentialResponse result){try{Credential credential=result.getCredential();if(!(credential instanceof CustomCredential)||!GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(credential.getType()))throw new IllegalArgumentException("Credenziale Google non riconosciuta");
-                    GoogleIdTokenCredential google=GoogleIdTokenCredential.createFrom(credential.getData());profile=google.getId();googleConnected=true;getPreferences(0).edit().putString("profile",profile).putBoolean("googleConnected",true).putBoolean("onboardingSeen",true).apply();render();}catch(Exception e){error(e);}}
+                    GoogleIdTokenCredential google=GoogleIdTokenCredential.createFrom(credential.getData());profile=google.getId();googleConnected=true;getSharedPreferences("MainActivity",MODE_PRIVATE).edit().putString("profile",profile).putBoolean("googleConnected",true).putBoolean("onboardingSeen",true).apply();render();}catch(Exception e){error(e);}}
                 @Override public void onError(GetCredentialException e){error(e);}
             });
         }catch(Exception e){error(e);}
@@ -414,11 +414,11 @@ public class MainActivity extends Activity {
 
 
     private void loadPalette(){
-        BLUE=getPreferences(0).getInt("accent",0xff237ea8);INK=dark?0xffe6edf5:0xff182b37;MUTED=dark?0xffa5b6c7:0xff526575;BG=dark?0xff0c1521:0xfff0f3f6;SURFACE=dark?0xff172332:0xffffffff;SOFT=dark?0xff213449:0xffe6f1f8;
+        BLUE=getSharedPreferences("MainActivity",MODE_PRIVATE).getInt("accent",0xff237ea8);INK=dark?0xffe6edf5:0xff182b37;MUTED=dark?0xffa5b6c7:0xff526575;BG=dark?0xff0c1521:0xfff0f3f6;SURFACE=dark?0xff172332:0xffffffff;SOFT=dark?0xff213449:0xffe6f1f8;
         getWindow().setStatusBarColor(dark?0xff0c1521:BLUE);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
     boolean isDark(){return dark;}
-    private void onboarding(){new AlertDialog.Builder(this).setTitle("Benvenuto in MESA").setMessage("Accedi con Google per collegare il tuo account e usare backup e ripristino cloud. Puoi utilizzare colorazioni, cantieri e giunzioni anche offline senza account.").setPositiveButton("Accedi con Google",(d,w)->googleSignIn()).setNegativeButton("Continua offline",(d,w)->getPreferences(0).edit().putBoolean("onboardingSeen",true).apply()).setCancelable(false).show();}
+    private void onboarding(){new AlertDialog.Builder(this).setTitle("Benvenuto in MESA").setMessage("Accedi con Google per collegare il tuo account e usare backup e ripristino cloud. Puoi utilizzare colorazioni, cantieri e giunzioni anche offline senza account.").setPositiveButton("Accedi con Google",(d,w)->googleSignIn()).setNegativeButton("Continua offline",(d,w)->getSharedPreferences("MainActivity",MODE_PRIVATE).edit().putBoolean("onboardingSeen",true).apply()).setCancelable(false).show();}
     private void cloud(boolean pull){if(!googleConnected||profile.isEmpty()){new AlertDialog.Builder(this).setTitle("Account Google necessario").setMessage("Per usare la sincronizzazione cloud accedi prima con Google. I dati locali restano disponibili.").setPositiveButton("Accedi",(d,w)->googleSignIn()).setNegativeButton("Annulla",null).show();return;}driveSync.start(pull,profile);}
     private void appearance(){
         LinearLayout c=card(body);add(c,text("Aspetto",24,INK,true));note(c,"Scegli il tema e il colore principale. I colori tecnici delle fibre non cambiano.");
@@ -427,6 +427,6 @@ public class MainActivity extends Activity {
         for(int i=0;i<names.length;i++){final int color=accents[i];LinearLayout r=horizontal();View sw=new View(this);sw.setBackground(bg(color,8));r.addView(sw,new LinearLayout.LayoutParams(dp(34),dp(34)));TextView t=text((BLUE==color?"✓  ":"")+names[i],16,INK,true);pad(t,12);r.addView(t,new LinearLayout.LayoutParams(0,-2,1));r.setOnClickListener(v->setAppearance(dark,color));add(c,r);}
         action(c,"Riproduci splash screen",false,()->{starting=true;setContentView(new FusionSplash(this,dark,BLUE));new Handler(Looper.getMainLooper()).postDelayed(()->{if(!isFinishing()&&!isDestroyed()){starting=false;render();}},1550);});
     }
-    private void setAppearance(boolean d,int color){getPreferences(0).edit().putBoolean("dark",d).putInt("accent",color).apply();recreate();}
+    private void setAppearance(boolean d,int color){getSharedPreferences("MainActivity",MODE_PRIVATE).edit().putBoolean("dark",d).putInt("accent",color).apply();recreate();}
 
 }
