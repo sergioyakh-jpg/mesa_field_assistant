@@ -1,7 +1,7 @@
 name: Android debug build
 on:
   push:
-    branches: [main, kotlin-compose]
+    branches: [main, kotlin-compose, kotlin-native]
   pull_request:
   workflow_dispatch:
 permissions:
