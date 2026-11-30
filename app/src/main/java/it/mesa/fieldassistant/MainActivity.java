@@ -20,7 +20,10 @@ import java.io.*;
 import java.util.*;
 
 public class MainActivity extends Activity {
-    private static final int BLUE=0xff237ea8, INK=0xff182b37, MUTED=0xff657783, BG=0xfff0f3f6, WHITE=0xffffffff;
+    private int BLUE=0xff237ea8, INK=0xffe6edf5, MUTED=0xff9caebf, BG=0xff0c1521, SURFACE=0xff172332, SOFT=0xff213449;
+    private static final int WHITE=0xffffffff;
+    private boolean dark=true,starting=false;
+    private boolean googleConnected=false;
     private static final int PICK_DOC=101, EXPORT=102, RESTORE=103;
     private Store store;
     private FrameLayout root,drawer;
@@ -37,13 +40,13 @@ public class MainActivity extends Activity {
     private boolean busy=false;
 
     @Override public void onCreate(Bundle b){
-        super.onCreate(b);
+        dark=getPreferences(0).getBoolean("dark",true);setTheme(dark?R.style.AppThemeDark:R.style.AppTheme);super.onCreate(b);loadPalette();
         try {
             store=new Store(this);
             gpsCamera=new GpsCamera(this,b);driveSync=new DriveSync(this,store,b);
-            profile=getPreferences(0).getString("profile","");
+            profile=getPreferences(0).getString("profile","");googleConnected=getPreferences(0).getBoolean("googleConnected",false)&&!profile.isEmpty();
             if(b!=null){page=b.getString("page","Home");selectedSession=b.getString("session","");selectedJob=b.getString("job","");docJob=b.getString("docJob","");selectedElement=b.getString("element","");docElement=b.getString("docElement","");docKind=b.getString("docKind","Documento");}
-            render();
+            if(b==null){starting=true;setContentView(new FusionSplash(this,dark,BLUE));new Handler(Looper.getMainLooper()).postDelayed(()->{if(isFinishing()||isDestroyed())return;starting=false;render();if(!googleConnected&&!getPreferences(0).getBoolean("onboardingSeen",false))onboarding();},1550);}else render();
         }catch(Exception e){new AlertDialog.Builder(this).setTitle("Archivio non leggibile").setMessage("I dati non sono stati sovrascritti. "+message(e)).setPositiveButton("Chiudi",(d,w)->finish()).setCancelable(false).show();}
     }
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("page",page);b.putString("session",selectedSession);b.putString("job",selectedJob);b.putString("docJob",docJob);b.putString("element",selectedElement);b.putString("docElement",docElement);b.putString("docKind",docKind);if(gpsCamera!=null)gpsCamera.saveState(b);if(driveSync!=null)driveSync.saveState(b);}
@@ -58,10 +61,10 @@ public class MainActivity extends Activity {
     private void label(LinearLayout p,String s){add(p,text(s,13,MUTED,false));gap(p,4);}
     private void heading(LinearLayout p,String s){gap(p,12);add(p,text(s,19,INK,true));gap(p,8);}
     private void note(LinearLayout p,String s){TextView t=text(s,14,MUTED,false);t.setLineSpacing(dp(2),1);add(p,t);gap(p,8);}
-    private LinearLayout card(LinearLayout parent){LinearLayout c=vertical();c.setBackground(bg(WHITE,16));pad(c,16);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(10);parent.addView(c,p);return c;}
-    private TextView action(LinearLayout p,String s,boolean primary,Runnable run){TextView v=text(s,15,primary?WHITE:BLUE,true);v.setGravity(Gravity.CENTER_VERTICAL);v.setMinHeight(dp(48));v.setPadding(dp(13),dp(8),dp(13),dp(8));v.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(primary?0x33ffffff:0x22237ea8),bg(primary?BLUE:0xffe6f1f8,12),null));v.setClickable(true);v.setFocusable(true);v.setOnClickListener(x->{if(!busy)run.run();});LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(5);lp.bottomMargin=dp(4);p.addView(v,lp);return v;}
+    private LinearLayout card(LinearLayout parent){LinearLayout c=vertical();c.setBackground(bg(SURFACE,16));pad(c,16);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(10);parent.addView(c,p);return c;}
+    private TextView action(LinearLayout p,String s,boolean primary,Runnable run){TextView v=text(s,15,primary?WHITE:INK,true);v.setGravity(Gravity.CENTER_VERTICAL);v.setMinHeight(dp(48));v.setPadding(dp(13),dp(8),dp(13),dp(8));v.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(primary?0x33ffffff:0x22237ea8),bg(primary?BLUE:SOFT,12),null));v.setClickable(true);v.setFocusable(true);v.setOnClickListener(x->{if(!busy)run.run();});LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(5);lp.bottomMargin=dp(4);p.addView(v,lp);return v;}
     private EditText field(LinearLayout p,String hint,String value,boolean numeric){
-        label(p,hint);EditText e=new EditText(this);e.setSingleLine(true);e.setTextSize(16);e.setTextColor(INK);e.setHint(hint);e.setText(value);
+        label(p,hint);EditText e=new EditText(this);e.setSingleLine(true);e.setTextSize(16);e.setTextColor(INK);e.setHintTextColor(MUTED);e.setHint(hint);e.setText(value);
         e.setInputType(numeric?InputType.TYPE_CLASS_NUMBER:InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);add(p,e);gap(p,6);return e;
     }
     private Spinner spinner(LinearLayout p,String title,List<String> values){label(p,title);Spinner s=new Spinner(this);ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(a);s.setMinimumHeight(dp(48));add(p,s);gap(p,7);return s;}
@@ -107,6 +110,7 @@ public class MainActivity extends Activity {
             case "Sinottici": diagrams();break;
             case "GPS Map Camera": cameraPage();break;
             case "Backup e account": backup();break;
+            case "Aspetto": appearance();break;
             default: home();
         }
     }
@@ -114,13 +118,13 @@ public class MainActivity extends Activity {
         if(drawer!=null){root.removeView(drawer);drawer=null;return;}
         drawer=new FrameLayout(this);drawer.setBackgroundColor(0x66000000);drawer.setOnClickListener(v->toggleDrawer());root.addView(drawer,new FrameLayout.LayoutParams(-1,-1));
         ScrollView scroll=new ScrollView(this);FrameLayout.LayoutParams l=new FrameLayout.LayoutParams(Math.min(dp(304),getResources().getDisplayMetrics().widthPixels-dp(50)),-1,Gravity.START);drawer.addView(scroll,l);
-        LinearLayout panel=vertical();panel.setBackgroundColor(WHITE);panel.setClickable(true);scroll.addView(panel);LinearLayout banner=vertical();banner.setBackgroundColor(BLUE);pad(banner,22);add(banner,text("MESA",30,WHITE,true));add(banner,text("Field Assistant",18,WHITE,false));gap(banner,10);add(banner,text(profile.isEmpty()?"Modalità locale":profile,14,WHITE,false));add(panel,banner);
-        String[] pages={"Home","Colorazioni","Sessioni","Cantieri","Sinottici","GPS Map Camera","Backup e account"};
-        String[] icons={"⌂","◉","⇄","▤","⌘","◎","☁"};
-        for(int i=0;i<pages.length;i++){final String dest=pages[i];TextView item=text(icons[i]+"     "+dest,17,INK,false);item.setGravity(Gravity.CENTER_VERTICAL);item.setPadding(dp(20),0,dp(16),0);item.setMinHeight(dp(54));if(dest.equals(page))item.setBackgroundColor(0xffe6f1f8);add(panel,item);item.setOnClickListener(v->go(dest));}
-        gap(panel,16);TextView version=text("Versione 0.3.0 · archivio offline",12,MUTED,false);pad(version,20);add(panel,version);
+        LinearLayout panel=vertical();panel.setBackgroundColor(SURFACE);panel.setClickable(true);scroll.addView(panel);LinearLayout banner=vertical();banner.setBackgroundColor(BLUE);pad(banner,22);add(banner,text("MESA",30,WHITE,true));add(banner,text("Field Assistant",18,WHITE,false));gap(banner,10);add(banner,text(profile.isEmpty()?"Modalità locale":profile,14,WHITE,false));add(panel,banner);
+        String[] pages={"Home","Colorazioni","Sessioni","Cantieri","Sinottici","GPS Map Camera","Backup e account","Aspetto"};
+        String[] icons={"⌂","◉","⇄","▤","⌘","◎","☁","◐"};
+        for(int i=0;i<pages.length;i++){final String dest=pages[i];TextView item=text(icons[i]+"     "+dest,17,INK,false);item.setGravity(Gravity.CENTER_VERTICAL);item.setPadding(dp(20),0,dp(16),0);item.setMinHeight(dp(54));if(dest.equals(page))item.setBackgroundColor(SOFT);add(panel,item);item.setOnClickListener(v->go(dest));}
+        gap(panel,16);TextView version=text("Versione 0.4.0 · archivio offline",12,MUTED,false);pad(version,20);add(panel,version);
     }
-    @Override public void onBackPressed(){if(busy)return;if(drawer!=null){toggleDrawer();return;}if(page.equals("Sessione"))go("Sessioni");else if(page.equals("Elemento")||page.equals("Editor sinottico")||page.equals("Mappatura"))go("Cantiere");else if(page.equals("Cantiere"))go("Cantieri");else if(!page.equals("Home"))go("Home");else super.onBackPressed();}
+    @Override public void onBackPressed(){if(busy||starting)return;if(drawer!=null){toggleDrawer();return;}if(page.equals("Sessione"))go("Sessioni");else if(page.equals("Elemento")||page.equals("Editor sinottico")||page.equals("Mappatura"))go("Cantiere");else if(page.equals("Cantiere"))go("Cantieri");else if(!page.equals("Home"))go("Home");else super.onBackPressed();}
     private void home(){
         LinearLayout c=card(body);add(c,text("Assistente di campo",24,INK,true));gap(c,5);note(c,"FiberCop · Giunzioni, cantieri e sinottici. Dati sul dispositivo.");
         action(c,"+  Nuova sessione di giunzione",true,()->newSession(""));action(c,"Consulta colorazioni",false,()->go("Colorazioni"));
@@ -142,10 +146,10 @@ public class MainActivity extends Activity {
     private final class Swatch extends View{
         final FiberRules.Fiber f;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);Swatch(FiberRules.Fiber f){super(MainActivity.this);this.f=f;setContentDescription(f.name);}
         @Override protected void onDraw(Canvas c){super.onDraw(c);float left=dp(2),right=getWidth()-dp(2),top=dp(5),bottom=getHeight()-dp(5);RectF r=new RectF(left,top,right,bottom);
-            p.setStyle(Paint.Style.FILL);p.setColor(f.color);c.drawRoundRect(r,dp(5),dp(5),p);
+            p.setStyle(Paint.Style.FILL);p.setColor(f.color);c.drawRoundRect(r,dp(5),dp(5),p);p.setColor(0x66ffffff);c.drawRoundRect(new RectF(left+dp(3),top+dp(2),right-dp(3),top+dp(3.5f)),dp(1),dp(1),p);
             if(f.transparent){p.setColor(0xffd0dbe0);for(float x=left+dp(5);x<right-dp(4);x+=dp(8))c.drawRect(x,top,x+dp(3),bottom,p);}
             p.setColor(0xff101010);for(int j=1;j<=3&&f.marks>0;j++){float x=left+(right-left)*j/4f;c.drawRect(x,top,x+dp(2),bottom,p);if(f.marks==2)c.drawRect(x+dp(4),top,x+dp(6),bottom,p);}
-            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));p.setColor(0xff9aa9b3);c.drawRoundRect(r,dp(5),dp(5),p);p.setStyle(Paint.Style.FILL);}
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1.6f));p.setColor(f.color==0xff171717?0xffaebdcc:f.color==0xffffffff?0xff7c8fa3:dark?0xff8a9cac:0xff718393);c.drawRoundRect(r,dp(5),dp(5),p);p.setStyle(Paint.Style.FILL);}
     }
     private class CableForm{
         final EditText name,total,tubes,quartine,endpoint;final Spinner per;
@@ -264,10 +268,10 @@ public class MainActivity extends Activity {
     private String displayName(Uri u){try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return c.getString(0);}catch(Exception ignored){}return "Documento";}
     private void backup(){
         LinearLayout c=card(body);add(c,text("Account Google",21,INK,true));note(c,profile.isEmpty()?"Modalità locale · nessun account collegato":profile+" · profilo locale");
-        action(c,"Accedi con Google",true,this::googleSignIn);if(!profile.isEmpty())action(c,"Rimuovi profilo locale",false,()->{profile="";getPreferences(0).edit().remove("profile").apply();render();});
+        action(c,"Accedi con Google",true,this::googleSignIn);if(!profile.isEmpty())action(c,"Rimuovi profilo locale",false,()->{profile="";googleConnected=false;getPreferences(0).edit().remove("profile").remove("googleConnected").apply();render();});
         note(c,"Serve il client OAuth del progetto. Il profilo non costituisce un'autenticazione server e non separa gli archivi locali.");
         LinearLayout b=card(body);add(b,text("Backup e ripristino",21,INK,true));note(b,"ZIP con cantieri, sinottici e allegati autorizzati. Le foto escluse restano solo sul dispositivo. Archivio non cifrato.");
-        action(b,"Sincronizza cartella Google Drive",true,()->driveSync.start(false,profile));note(b,"Ultima sincronizzazione: "+getPreferences(0).getString("driveLast","mai"));action(b,"Ripristina ultimo backup Drive",false,()->confirm("Sostituire archivio locale?","Le foto escluse dal backup non saranno ripristinate. Esporta prima una copia locale.",()->driveSync.start(true,profile)));action(b,"Esporta backup ZIP",false,()->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"MESA-backup-"+new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.ITALY).format(new Date())+".zip");startActivityForResult(i,EXPORT);});
+        action(b,"Sincronizza cartella Google Drive",true,()->cloud(false));note(b,"Ultima sincronizzazione: "+getPreferences(0).getString("driveLast","mai"));action(b,"Ripristina ultimo backup Drive",false,()->confirm("Sostituire archivio locale?","Le foto escluse dal backup non saranno ripristinate. Esporta prima una copia locale.",()->cloud(true)));action(b,"Esporta backup ZIP",false,()->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"MESA-backup-"+new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.ITALY).format(new Date())+".zip");startActivityForResult(i,EXPORT);});
         action(b,"Ripristina da backup",false,()->confirm("Sostituire archivio locale?","Il ripristino sostituirà tutte le sessioni, i cantieri e gli allegati attuali. Esporta prima una copia.",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE),RESTORE)));
     }
     private void googleSignIn(){
@@ -277,7 +281,7 @@ public class MainActivity extends Activity {
             GetCredentialRequest req=new GetCredentialRequest.Builder().addCredentialOption(option).build();
             CredentialManager.create(this).getCredentialAsync(this,req,new CancellationSignal(),this::runOnUiThread,new CredentialManagerCallback<GetCredentialResponse,GetCredentialException>(){
                 @Override public void onResult(GetCredentialResponse result){try{Credential credential=result.getCredential();if(!(credential instanceof CustomCredential)||!GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(credential.getType()))throw new IllegalArgumentException("Credenziale Google non riconosciuta");
-                    GoogleIdTokenCredential google=GoogleIdTokenCredential.createFrom(credential.getData());profile=google.getId();getPreferences(0).edit().putString("profile",profile).apply();render();}catch(Exception e){error(e);}}
+                    GoogleIdTokenCredential google=GoogleIdTokenCredential.createFrom(credential.getData());profile=google.getId();googleConnected=true;getPreferences(0).edit().putString("profile",profile).putBoolean("googleConnected",true).putBoolean("onboardingSeen",true).apply();render();}catch(Exception e){error(e);}}
                 @Override public void onError(GetCredentialException e){error(e);}
             });
         }catch(Exception e){error(e);}
@@ -384,14 +388,14 @@ public class MainActivity extends Activity {
     private void reportShare(JSONObject j,String content,boolean email,boolean withFiles){try{File pdf=JobReport.pdf(new File(getCacheDir(),"reports"),j.optString("name")+" · "+j.optString("city"),content);Uri u=FileProvider.getUriForFile(this,getPackageName()+".files",pdf);
         ArrayList<Uri> uris=new ArrayList<>();uris.add(u);if(withFiles)for(int i=0;i<documents().length();i++){JSONObject d=Store.item(documents(),i);if(j.optString("id").equals(d.optString("job"))&&store.file(d).isFile())uris.add(FileProvider.getUriForFile(this,getPackageName()+".files",store.file(d)));}
         Intent i;if(email){i=new Intent(Intent.ACTION_SEND_MULTIPLE).setType(uris.size()>1?"*/*":"application/pdf").putParcelableArrayListExtra(Intent.EXTRA_STREAM,uris).putExtra(Intent.EXTRA_SUBJECT,"Rapporto tecnico – "+j.optString("name")).putExtra(Intent.EXTRA_TEXT,content);}else{i=new Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM,u);}
-        ClipData clip=ClipData.newRawUri("Rapporto MESA",u);for(int k=1;k<uris.size();k++)clip.addItem(new ClipData.Item(uris.get(k)));i.setClipData(clip).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(i,email?"Invia rapporto con app email":"Salva o condividi PDF"));
+        ClipData clip=ClipData.newRawUri("Rapporto MESA",u);for(int k=1;k<uris.size();k++)clip.addItem(new ClipData.Item(uris.get(k)));i.setClipData(clip);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(i,email?"Invia rapporto con app email":"Salva o condividi PDF"));
     }catch(Exception e){error(e);}}
     private void jobMap(JSONObject j){selectedJob=j.optString("id");go("Mappatura");}
     private void mapPage(JSONObject j){
         note(body,"Posizioni delle foto rilevate sul campo · schema relativo, non cartografia stradale.");
         ArrayList<JSONObject> points=new ArrayList<>();for(int i=0;i<documents().length();i++){JSONObject d=Store.item(documents(),i);if(j.optString("id").equals(d.optString("job"))&&d.has("lat")&&d.has("lon"))points.add(d);}
         if(points.isEmpty())note(body,"Nessuna posizione registrata. Scatta foto GPS dagli elementi.");
-        else{View mapView=new View(this){final Paint p=new Paint(3);protected void onDraw(Canvas c){float w=getWidth(),h=getHeight(),pad=dp(28);double minX=180,maxX=-180,minY=90,maxY=-90;for(JSONObject d:points){minX=Math.min(minX,d.optDouble("lon"));maxX=Math.max(maxX,d.optDouble("lon"));minY=Math.min(minY,d.optDouble("lat"));maxY=Math.max(maxY,d.optDouble("lat"));}c.drawColor(0xffe8eff3);p.setColor(0xffcbdbe2);for(int k=1;k<8;k++){c.drawLine(w*k/8,0,w*k/8,h,p);c.drawLine(0,h*k/8,w,h*k/8,p);}p.setTextSize(dp(11));for(int k=0;k<points.size();k++){JSONObject d=points.get(k);float x=pad+(float)((d.optDouble("lon")-minX)/Math.max(0.00001,maxX-minX))*(w-2*pad),y=h-pad-(float)((d.optDouble("lat")-minY)/Math.max(0.00001,maxY-minY))*(h-2*pad);p.setColor(BLUE);c.drawCircle(x,y,dp(9),p);p.setColor(WHITE);c.drawText(""+(k+1),x-dp(3),y+dp(4),p);}}};body.addView(mapView,new LinearLayout.LayoutParams(-1,dp(290)));
+        else{View mapView=new View(this){final Paint p=new Paint(3);protected void onDraw(Canvas c){float w=getWidth(),h=getHeight(),pad=dp(28);double minX=180,maxX=-180,minY=90,maxY=-90;for(JSONObject d:points){minX=Math.min(minX,d.optDouble("lon"));maxX=Math.max(maxX,d.optDouble("lon"));minY=Math.min(minY,d.optDouble("lat"));maxY=Math.max(maxY,d.optDouble("lat"));}c.drawColor(dark?SURFACE:0xffe8eff3);p.setColor(dark?SOFT:0xffcbdbe2);for(int k=1;k<8;k++){c.drawLine(w*k/8,0,w*k/8,h,p);c.drawLine(0,h*k/8,w,h*k/8,p);}p.setTextSize(dp(11));for(int k=0;k<points.size();k++){JSONObject d=points.get(k);float x=pad+(float)((d.optDouble("lon")-minX)/Math.max(0.00001,maxX-minX))*(w-2*pad),y=h-pad-(float)((d.optDouble("lat")-minY)/Math.max(0.00001,maxY-minY))*(h-2*pad);p.setColor(BLUE);c.drawCircle(x,y,dp(9),p);p.setColor(WHITE);c.drawText(""+(k+1),x-dp(3),y+dp(4),p);}}};body.addView(mapView,new LinearLayout.LayoutParams(-1,dp(290)));
         for(int k=0;k<points.size();k++){JSONObject d=points.get(k);action(body,(k+1)+" · "+elementName(d.optString("job"),d.optString("element")),false,()->map(d));}}
         action(body,"+ Allega planimetria / KML / GPX",false,()->pickDoc(j.optString("id"),"","Mappatura"));action(body,"← Cantiere",false,()->go("Cantiere"));
     }
@@ -407,5 +411,22 @@ public class MainActivity extends Activity {
             public void addNode(){newClosure(j);}
         });body.addView(ed,new LinearLayout.LayoutParams(-1,dp(560)));action(body,"← Cantiere",false,()->go("Cantiere"));
     }
+
+
+    private void loadPalette(){
+        BLUE=getPreferences(0).getInt("accent",0xff237ea8);INK=dark?0xffe6edf5:0xff182b37;MUTED=dark?0xffa5b6c7:0xff526575;BG=dark?0xff0c1521:0xfff0f3f6;SURFACE=dark?0xff172332:0xffffffff;SOFT=dark?0xff213449:0xffe6f1f8;
+        getWindow().setStatusBarColor(dark?0xff0c1521:BLUE);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    }
+    boolean isDark(){return dark;}
+    private void onboarding(){new AlertDialog.Builder(this).setTitle("Benvenuto in MESA").setMessage("Accedi con Google per collegare il tuo account e usare backup e ripristino cloud. Puoi utilizzare colorazioni, cantieri e giunzioni anche offline senza account.").setPositiveButton("Accedi con Google",(d,w)->googleSignIn()).setNegativeButton("Continua offline",(d,w)->getPreferences(0).edit().putBoolean("onboardingSeen",true).apply()).setCancelable(false).show();}
+    private void cloud(boolean pull){if(!googleConnected||profile.isEmpty()){new AlertDialog.Builder(this).setTitle("Account Google necessario").setMessage("Per usare la sincronizzazione cloud accedi prima con Google. I dati locali restano disponibili.").setPositiveButton("Accedi",(d,w)->googleSignIn()).setNegativeButton("Annulla",null).show();return;}driveSync.start(pull,profile);}
+    private void appearance(){
+        LinearLayout c=card(body);add(c,text("Aspetto",24,INK,true));note(c,"Scegli il tema e il colore principale. I colori tecnici delle fibre non cambiano.");
+        action(c,(dark?"✓  ":"")+"Scuro · predefinito",dark,()->setAppearance(true,BLUE));action(c,(!dark?"✓  ":"")+"Chiaro",!dark,()->setAppearance(false,BLUE));
+        heading(c,"Colore principale");String[] names={"Blu oceano","Indaco","Verde petrolio","Viola","Arancio"};int[] accents={0xff237ea8,0xff4458b6,0xff167765,0xff7650ae,0xffa84f20};
+        for(int i=0;i<names.length;i++){final int color=accents[i];LinearLayout r=horizontal();View sw=new View(this);sw.setBackground(bg(color,8));r.addView(sw,new LinearLayout.LayoutParams(dp(34),dp(34)));TextView t=text((BLUE==color?"✓  ":"")+names[i],16,INK,true);pad(t,12);r.addView(t,new LinearLayout.LayoutParams(0,-2,1));r.setOnClickListener(v->setAppearance(dark,color));add(c,r);}
+        action(c,"Riproduci splash screen",false,()->{starting=true;setContentView(new FusionSplash(this,dark,BLUE));new Handler(Looper.getMainLooper()).postDelayed(()->{if(!isFinishing()&&!isDestroyed()){starting=false;render();}},1550);});
+    }
+    private void setAppearance(boolean d,int color){getPreferences(0).edit().putBoolean("dark",d).putInt("accent",color).apply();recreate();}
 
 }
