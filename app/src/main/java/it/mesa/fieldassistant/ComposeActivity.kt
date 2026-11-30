@@ -18,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,12 +31,20 @@ class ComposeActivity : ComponentActivity() {
     private var accent by mutableStateOf(0xff237ea8.toInt())
     private var account by mutableStateOf("")
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(if(prefs.getBoolean("dark",true)) R.style.AppThemeDark else R.style.AppTheme)
         super.onCreate(savedInstanceState)
         refresh()
-        if(savedInstanceState==null && !prefs.getBoolean("onboardingSeen",false)) {
-            startActivity(Intent(this,MainActivity::class.java).putExtra("mesaPage","Backup e account").putExtra("mesaOnboard",true))
+        setContent {
+            var splash by remember { mutableStateOf(savedInstanceState==null) }
+            if(splash) {
+                AndroidView(factory={ context -> FusionSplash(context,dark,accent) },modifier=Modifier.fillMaxSize())
+                LaunchedEffect(Unit){
+                    delay(1550)
+                    splash=false
+                    if(!prefs.getBoolean("onboardingSeen",false)) startActivity(Intent(this@ComposeActivity,MainActivity::class.java).putExtra("mesaPage","Backup e account").putExtra("mesaOnboard",true))
+                }
+            } else MesaApp(dark,accent,account,::open, { d,c -> prefs.edit().putBoolean("dark",d).putInt("accent",c).apply(); refresh() })
         }
-        setContent { MesaApp(dark,accent,account,::open, { d,c -> prefs.edit().putBoolean("dark",d).putInt("accent",c).apply(); refresh() }) }
     }
     override fun onResume(){super.onResume();refresh()}
     private fun refresh(){dark=prefs.getBoolean("dark",true);accent=prefs.getInt("accent",0xff237ea8.toInt());account=if(prefs.getBoolean("googleConnected",false))prefs.getString("profile","") ?: "" else ""}
