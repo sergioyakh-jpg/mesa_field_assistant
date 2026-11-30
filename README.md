@@ -1,4 +1,4 @@
-# MESA Field Assistant — Android MVP 0.1.0
+# MESA Field Assistant — Android MVP 0.2.0
 
 Assistente offline per giuntisti fibra ottica, con menu laterale in stile Telegram. Android nativo Java, nessun framework web. Il repository è pubblico: non caricare sinottici reali, foto di rete, credenziali, backup o dati dei clienti.
 
@@ -16,3 +16,6 @@ L'app contiene l'integrazione Credential Manager; è necessaria la configurazion
 
 ## Roadmap
 Verifica profili cavo con foto, editor grafico di sinottici con nodi e tratte, GIS, import PDF con collegamenti agli elementi, checklist chiusure e report, misure OTDR, listino e contabilità, eventuale Drive API e autenticazione server. Questa è una prima base, non un prodotto collaudato sul campo.
+
+## 0.2 — elementi, IN/OUT e foto GPS
+Scheda elemento stabile nel cantiere (ROE/PTE/PTA/ARLO/GL/muffola/PFS/armadio/pozzetto/POP); collegamento sessioni esistenti, nuovi cavi IN/OUT con quartine e riferimento elemento. GPS Map Camera delega lo scatto alla fotocamera Android tramite FileProvider, acquisisce la posizione dopo lo scatto (permesso facoltativo), salva una JPEG timbrata nell'archivio privato e include coordinate/precisione nei dati del backup. La mappa viene aperta esplicitamente tramite un'app esterna; nessun servizio cartografico contattato automaticamente e nessuna mini-mappa reale impressa nella foto. Immagine ridimensionata a massimo circa 2560 px; originale temporaneo rimosso dopo il salvataggio. Verificare precisione e tempi prima di usare la foto come prova documentale.

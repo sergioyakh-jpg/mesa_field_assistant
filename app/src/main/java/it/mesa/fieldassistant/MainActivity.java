@@ -30,18 +30,21 @@ public class MainActivity extends Activity {
     private static final int PAGE_SIZE=24;
     private String page="Home", selectedSession="", selectedJob="", docJob="";
     private String profile="";
+    private GpsCamera gpsCamera;
+    private static final int GPS_PHOTO=104, GPS_PERMISSION=105;
     private boolean busy=false;
 
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         try {
             store=new Store(this);
+            gpsCamera=new GpsCamera(this,b);
             profile=getPreferences(0).getString("profile","");
-            if(b!=null){page=b.getString("page","Home");selectedSession=b.getString("session","");selectedJob=b.getString("job","");docJob=b.getString("docJob","");}
+            if(b!=null){page=b.getString("page","Home");selectedSession=b.getString("session","");selectedJob=b.getString("job","");docJob=b.getString("docJob","");selectedElement=b.getString("element","");}
             render();
         }catch(Exception e){new AlertDialog.Builder(this).setTitle("Archivio non leggibile").setMessage("I dati non sono stati sovrascritti. "+message(e)).setPositiveButton("Chiudi",(d,w)->finish()).setCancelable(false).show();}
     }
-    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("page",page);b.putString("session",selectedSession);b.putString("job",selectedJob);b.putString("docJob",docJob);}
+    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("page",page);b.putString("session",selectedSession);b.putString("job",selectedJob);b.putString("docJob",docJob);b.putString("element",selectedElement);if(gpsCamera!=null)gpsCamera.saveState(b);}
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private LinearLayout horizontal(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
@@ -96,7 +99,9 @@ public class MainActivity extends Activity {
             case "Sessione": if(session()==null)sessionList();else sessionDetail(session());break;
             case "Cantieri": jobList();break;
             case "Cantiere": if(job()==null)jobList();else jobDetail(job());break;
+            case "Elemento": elementPage();break;
             case "Sinottici": diagrams();break;
+            case "GPS Map Camera": cameraPage();break;
             case "Backup e account": backup();break;
             default: home();
         }
@@ -106,19 +111,19 @@ public class MainActivity extends Activity {
         drawer=new FrameLayout(this);drawer.setBackgroundColor(0x66000000);drawer.setOnClickListener(v->toggleDrawer());root.addView(drawer,new FrameLayout.LayoutParams(-1,-1));
         ScrollView scroll=new ScrollView(this);FrameLayout.LayoutParams l=new FrameLayout.LayoutParams(Math.min(dp(304),getResources().getDisplayMetrics().widthPixels-dp(50)),-1,Gravity.START);drawer.addView(scroll,l);
         LinearLayout panel=vertical();panel.setBackgroundColor(WHITE);panel.setClickable(true);scroll.addView(panel);LinearLayout banner=vertical();banner.setBackgroundColor(BLUE);pad(banner,22);add(banner,text("MESA",30,WHITE,true));add(banner,text("Field Assistant",18,WHITE,false));gap(banner,10);add(banner,text(profile.isEmpty()?"Modalità locale":profile,14,WHITE,false));add(panel,banner);
-        String[] pages={"Home","Colorazioni","Sessioni","Cantieri","Sinottici","Backup e account"};
-        String[] icons={"⌂","◉","⇄","▤","⌘","☁"};
+        String[] pages={"Home","Colorazioni","Sessioni","Cantieri","Sinottici","GPS Map Camera","Backup e account"};
+        String[] icons={"⌂","◉","⇄","▤","⌘","◎","☁"};
         for(int i=0;i<pages.length;i++){final String dest=pages[i];TextView item=text(icons[i]+"     "+dest,17,INK,false);item.setGravity(Gravity.CENTER_VERTICAL);item.setPadding(dp(20),0,dp(16),0);item.setMinHeight(dp(54));if(dest.equals(page))item.setBackgroundColor(0xffe6f1f8);add(panel,item);item.setOnClickListener(v->go(dest));}
-        gap(panel,16);TextView version=text("Versione 0.1.0 · archivio offline",12,MUTED,false);pad(version,20);add(panel,version);
+        gap(panel,16);TextView version=text("Versione 0.2.0 · archivio offline",12,MUTED,false);pad(version,20);add(panel,version);
     }
-    @Override public void onBackPressed(){if(busy)return;if(drawer!=null){toggleDrawer();return;}if(page.equals("Sessione"))go("Sessioni");else if(page.equals("Cantiere"))go("Cantieri");else if(!page.equals("Home"))go("Home");else super.onBackPressed();}
+    @Override public void onBackPressed(){if(busy)return;if(drawer!=null){toggleDrawer();return;}if(page.equals("Sessione"))go("Sessioni");else if(page.equals("Elemento"))go("Cantiere");else if(page.equals("Cantiere"))go("Cantieri");else if(!page.equals("Home"))go("Home");else super.onBackPressed();}
     private void home(){
         LinearLayout c=card(body);add(c,text("Assistente di campo",24,INK,true));gap(c,5);note(c,"FiberCop · Giunzioni, cantieri e sinottici. Dati sul dispositivo.");
         action(c,"+  Nuova sessione di giunzione",true,()->newSession(""));action(c,"Consulta colorazioni",false,()->go("Colorazioni"));
         LinearLayout stats=card(body);int pairs=0,done=0;for(int i=0;i<sessions().length();i++){JSONArray a=Store.array(Store.item(sessions(),i),"pairs");pairs+=a.length();for(int j=0;j<a.length();j++)if(Store.item(a,j).optBoolean("done"))done++;}
         add(stats,text(sessions().length()+" sessioni   ·   "+jobs().length()+" cantieri",19,INK,true));note(stats,done+" / "+pairs+" giunzioni eseguite");
         action(stats,"Apri sessioni",false,()->go("Sessioni"));action(stats,"Gestisci cantieri",false,()->go("Cantieri"));
-        LinearLayout links=card(body);action(links,"Sinottici e documenti",false,()->go("Sinottici"));action(links,"Backup e account",false,()->go("Backup e account"));
+        LinearLayout links=card(body);action(links,"Sinottici e documenti",false,()->go("Sinottici"));action(links,"GPS Map Camera",false,()->go("GPS Map Camera"));action(links,"Backup e account",false,()->go("Backup e account"));
     }
     private void colors(){
         LinearLayout c=card(body);add(c,text("FiberCop",22,INK,true));note(c,FiberRules.PROFILE+"\nVerificare il cavo reale: la variante Marostica non è confermata.");
@@ -139,13 +144,15 @@ public class MainActivity extends Activity {
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));p.setColor(0xff9aa9b3);c.drawRoundRect(r,dp(5),dp(5),p);p.setStyle(Paint.Style.FILL);}
     }
     private class CableForm{
-        final EditText name,total,tubes;final Spinner per;
+        final EditText name,total,tubes,quartine,endpoint;final Spinner per;
         CableForm(LinearLayout p,String n,int fo){
             name=field(p,"Identificativo cavo",n,false);total=field(p,"Fibre totali",String.valueOf(fo),true);
             int def=FiberRules.defaultPer(fo);tubes=field(p,"Numero tubetti",String.valueOf(fo/def),true);per=spinner(p,"Fibre per tubetto",Arrays.asList("12","24","36"));per.setSelection(def==24?1:0);
+            quartine=field(p,"Quartine / denominazione (es. Q43:46)","",false);endpoint=field(p,"Elemento collegato / giunto","",false);
             action(p,"Ricalcola numero tubetti",false,()->{try{int x=num(total),cap=Integer.parseInt(per.getSelectedItem().toString());if(x<=0||x%cap!=0)throw new IllegalArgumentException("Totale non divisibile per capienza");tubes.setText(""+x/cap);}catch(Exception e){error(e);}});
         }
         FiberRules.Cable read(){return new FiberRules.Cable(required(name),num(total),num(tubes),Integer.parseInt(per.getSelectedItem().toString()));}
+        JSONObject record(String direction){JSONObject o=Store.cable(read());Store.put(o,"direction",direction);Store.put(o,"quartine",str(quartine));Store.put(o,"endpoint",str(endpoint));return o;}
     }
     private LinearLayout form(){LinearLayout p=vertical();pad(p,16);return p;}
     private void dialog(String title,LinearLayout content,String positive,Runnable submit){
@@ -162,17 +169,18 @@ public class MainActivity extends Activity {
         if(sessions().length()==0)note(body,"Nessuna sessione. Inizia inserendo il cavo di alimentazione.");
         for(int i=sessions().length()-1;i>=0;i--){JSONObject s=Store.item(sessions(),i);String id=s.optString("id");LinearLayout c=card(body);add(c,text(s.optString("title"),19,INK,true));FiberRules.Cable a=Store.readCable(s.optJSONObject("source"));note(c,a.name+" · "+a.total+" FO · "+jobName(s.optString("job"))+"\n"+Store.array(s,"pairs").length()+" giunzioni");action(c,"Apri sessione",false,()->openSession(id));}
     }
-    private void newSession(String job){
-        LinearLayout p=form();EditText name=field(p,"Nome sessione / elemento","",false);JobPicker jobs=new JobPicker(p,job);heading(p,"Cavo di alimentazione");CableForm cable=new CableForm(p,"N-",96);note(p,"Profilo FiberCop CREATION. Verifica fisicamente i colori del cavo.");
-        dialog("Nuova sessione",p,"Crea",()->{FiberRules.Cable a=cable.read();if(a.name.equalsIgnoreCase("N-"))throw new IllegalArgumentException("Completa il nome N- del cavo");if(!a.name.toUpperCase(Locale.ROOT).startsWith("N-"))throw new IllegalArgumentException("Il cavo alimentazione FiberCop deve iniziare con N-");String id=Store.id();
-            JSONObject s=Store.obj("id",id,"title",required(name),"job",jobs.value(),"profile",FiberRules.PROFILE,"source",Store.cable(a),"targets",new JSONArray(),"pairs",new JSONArray());
+    private void newSession(String job){newSession(job,"","");}
+    private void newSession(String job,String elementId,String elementLabel){
+        LinearLayout p=form();EditText name=field(p,"Nome sessione / elemento",elementLabel,false);JobPicker jobs=new JobPicker(p,job);heading(p,"Cavo IN · alimentazione");CableForm cable=new CableForm(p,"N-",96);note(p,"Profilo FiberCop CREATION. Verifica fisicamente i colori del cavo.");
+        dialog("Nuova sessione",p,"Crea",()->{FiberRules.Cable a=cable.read();if(a.name.equalsIgnoreCase("N-"))throw new IllegalArgumentException("Completa il nome N- del cavo");String id=Store.id();
+            JSONObject s=Store.obj("id",id,"title",required(name),"job",jobs.value(),"profile",FiberRules.PROFILE,"element",jobs.value().equals(job)?elementId:"","source",cable.record("IN"),"targets",new JSONArray(),"pairs",new JSONArray());
             mutate(()->sessions().put(s));selectedSession=id;pairPage=0;page="Sessione";});
     }
     private void addTarget(JSONObject s){
         LinearLayout p=form();CableForm form=new CableForm(p,"",24);
         heading(p,"Prima associazione (facoltativa)");
         EditText src=field(p,"FO iniziale alimentazione","1",true),dst=field(p,"FO iniziale destinazione","1",true),qty=field(p,"Quantità giunzioni (0 = solo cavo)","0",true);
-        dialog("Aggiungi cavo di uscita",p,"Aggiungi",()->{FiberRules.Cable a=form.read();JSONObject o=Store.cable(a);String id=Store.id();Store.put(o,"id",id);
+        dialog("Aggiungi cavo di uscita",p,"Aggiungi",()->{FiberRules.Cable a=form.read();JSONObject o=form.record("OUT");String id=Store.id();Store.put(o,"id",id);
             int n=num(qty);if(n<0)throw new IllegalArgumentException("Quantità non valida");
             List<FiberRules.Pair> plan=n==0?Collections.emptyList():pairRange(s,o,num(src),num(dst),n);
             mutate(()->{Store.array(s,"targets").put(o);for(FiberRules.Pair x:plan)Store.array(s,"pairs").put(Store.obj("a",x.source,"b",x.target,"target",id,"done",false));});});
@@ -192,10 +200,10 @@ public class MainActivity extends Activity {
     private void sessionDetail(JSONObject s){
         FiberRules.Cable src=Store.readCable(s.optJSONObject("source"));JSONArray targets=Store.array(s,"targets"),pairs=Store.array(s,"pairs");int done=0;
         for(int i=0;i<pairs.length();i++)if(Store.item(pairs,i).optBoolean("done"))done++;
-        LinearLayout c=card(body);add(c,text(s.optString("title"),23,INK,true));note(c,jobName(s.optString("job"))+" · "+s.optString("profile"));add(c,text(src.name+" · "+src.total+" FO",20,BLUE,true));note(c,src.tubes+" tubetti × "+src.per+" fibre · "+(src.total-pairs.length())+" FO libere nella sessione");add(c,text(done+" / "+pairs.length()+" eseguite",18,INK,true));ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(Math.max(1,pairs.length()));progress.setProgress(done);add(c,progress);
-        action(c,"+ Cavo da giuntare",true,()->addTarget(s));action(c,"+ Associa fibre",false,()->addPairs(s,null));action(c,"Esporta riepilogo testuale",false,()->shareReport(s));action(c,"← Tutte le sessioni",false,()->go("Sessioni"));
+        LinearLayout c=card(body);add(c,text(s.optString("title"),23,INK,true));note(c,jobName(s.optString("job"))+" · "+s.optString("profile"));add(c,text("IN · "+src.name+" · "+src.total+" FO",20,BLUE,true));note(c,cableLabel(s.optJSONObject("source")));if(!s.optString("element").isEmpty())note(c,"Elemento: "+elementName(s.optString("job"),s.optString("element")));action(c,"Collega a elemento di rete",false,()->linkSession(s));note(c,src.tubes+" tubetti × "+src.per+" fibre · "+(src.total-pairs.length())+" FO libere nella sessione");add(c,text(done+" / "+pairs.length()+" eseguite",18,INK,true));ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(Math.max(1,pairs.length()));progress.setProgress(done);add(c,progress);
+        action(c,"+ Cavo OUT da giuntare",true,()->addTarget(s));action(c,"+ Associa fibre",false,()->addPairs(s,null));action(c,"Esporta riepilogo testuale",false,()->shareReport(s));action(c,"← Tutte le sessioni",false,()->go("Sessioni"));
         heading(body,"Cavi di uscita · "+targets.length());
-        for(int i=0;i<targets.length();i++){JSONObject t=Store.item(targets,i);FiberRules.Cable out=Store.readCable(t);LinearLayout tc=card(body);add(tc,text(out.name+" · "+out.total+" FO",18,INK,true));int n=0;for(int j=0;j<pairs.length();j++)if(t.optString("id").equals(Store.item(pairs,j).optString("target")))n++;note(tc,out.tubes+" × "+out.per+" · "+n+" giunzioni");action(tc,"+ Giunzioni su questo cavo",false,()->addPairs(s,t));if(n==0){final int ix=i;action(tc,"Rimuovi cavo",false,()->confirm("Rimuovi cavo?",out.name,()->apply(()->targets.remove(ix))));}}
+        for(int i=0;i<targets.length();i++){JSONObject t=Store.item(targets,i);FiberRules.Cable out=Store.readCable(t);LinearLayout tc=card(body);add(tc,text("OUT · "+out.name+" · "+out.total+" FO",18,INK,true));note(tc,cableLabel(t));int n=0;for(int j=0;j<pairs.length();j++)if(t.optString("id").equals(Store.item(pairs,j).optString("target")))n++;note(tc,out.tubes+" × "+out.per+" · "+n+" giunzioni");action(tc,"+ Giunzioni su questo cavo",false,()->addPairs(s,t));if(n==0){final int ix=i;action(tc,"Rimuovi cavo",false,()->confirm("Rimuovi cavo?",out.name,()->apply(()->targets.remove(ix))));}}
         heading(body,"Giunzioni · "+pairs.length());note(body,"Cartelle ARLO: ordine di inserimento, massimo 8 posizioni. Verifica l'assegnazione fisica. Rimuovere una riga cambia l'ordine successivo.");
         pairPage=Math.min(pairPage,Math.max(0,(pairs.length()-1)/PAGE_SIZE));int first=pairPage*PAGE_SIZE,last=Math.min(pairs.length(),first+PAGE_SIZE);
         if(pairs.length()>PAGE_SIZE){note(body,"Mostra "+(first+1)+"–"+last+" di "+pairs.length());if(pairPage>0)action(body,"← Giunzioni precedenti",false,()->{pairPage--;render();});}
@@ -208,9 +216,9 @@ public class MainActivity extends Activity {
         action(body,"Elimina sessione",false,()->confirm("Elimina sessione?",s.optString("title")+" — tutte le giunzioni saranno rimosse.",()->{apply(()->{for(int i=0;i<sessions().length();i++)if(Store.item(sessions(),i).optString("id").equals(s.optString("id"))){sessions().remove(i);break;}});go("Sessioni");}));
     }
     private void shareReport(JSONObject s){
-        FiberRules.Cable src=Store.readCable(s.optJSONObject("source"));StringBuilder b=new StringBuilder("MESA Field Assistant\n").append(s.optString("title")).append("\n").append(jobName(s.optString("job"))).append("\nAlimentazione: ").append(src.name).append(" / ").append(src.total).append(" FO\n");
+        FiberRules.Cable src=Store.readCable(s.optJSONObject("source"));StringBuilder b=new StringBuilder("MESA Field Assistant\n").append(s.optString("title")).append("\n").append(jobName(s.optString("job"))).append("\nAlimentazione: ").append(src.name).append(" / ").append(src.total).append(" FO · ").append(cableLabel(s.optJSONObject("source"))).append("\n");
         JSONArray a=Store.array(s,"pairs"),targets=Store.array(s,"targets");
-        for(int i=0;i<a.length();i++){JSONObject x=Store.item(a,i);FiberRules.Cable t=Store.readCable(Store.find(targets,x.optString("target")));b.append(i+1).append(". ").append(FiberRules.at(src,x.optInt("a")).description()).append(" → ").append(t.name).append(" ").append(FiberRules.at(t,x.optInt("b")).description()).append(" | ").append(x.optBoolean("done")?"Eseguita":"Prevista").append("\n");}
+        for(int i=0;i<a.length();i++){JSONObject x=Store.item(a,i);FiberRules.Cable t=Store.readCable(Store.find(targets,x.optString("target")));b.append(i+1).append(". ").append(FiberRules.at(src,x.optInt("a")).description()).append(" → ").append(t.name).append(" ").append(cableLabel(Store.find(targets,x.optString("target")))).append(" ").append(FiberRules.at(t,x.optInt("b")).description()).append(" | ").append(x.optBoolean("done")?"Eseguita":"Prevista").append("\n");}
         Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,b.toString());startActivity(Intent.createChooser(send,"Condividi riepilogo"));
     }
     private void jobList(){
@@ -223,26 +231,26 @@ public class MainActivity extends Activity {
     }
     private void jobDetail(JSONObject j){
         LinearLayout c=card(body);add(c,text(j.optString("name"),23,INK,true));note(c,j.optString("city")+" · "+j.optString("status","Aperto")+"\n"+j.optString("notes"));
-        action(c,"+ Sessione di giunzione",true,()->newSession(j.optString("id")));action(c,"+ Registra lavorazione / chiusura",false,()->newClosure(j));action(c,"+ Carica sinottico o foto",false,()->pickDoc(j.optString("id")));action(c,j.optString("status").equals("Chiuso")?"Riapri cantiere":"Chiudi cantiere",false,()->confirm("Cambia stato cantiere?","Le registrazioni restano archiviate.",()->apply(()->Store.put(j,"status",j.optString("status").equals("Chiuso")?"Aperto":"Chiuso"))));
+        action(c,"+ Sessione di giunzione",true,()->newSession(j.optString("id")));action(c,"+ Elemento di rete / lavorazione",false,()->newClosure(j));action(c,"+ Carica sinottico o foto",false,()->pickDoc(j.optString("id")));action(c,j.optString("status").equals("Chiuso")?"Riapri cantiere":"Chiudi cantiere",false,()->confirm("Cambia stato cantiere?","Le registrazioni restano archiviate.",()->apply(()->Store.put(j,"status",j.optString("status").equals("Chiuso")?"Aperto":"Chiuso"))));
         heading(body,"Sessioni collegate");for(int i=0;i<sessions().length();i++){JSONObject s=Store.item(sessions(),i);if(j.optString("id").equals(s.optString("job"))){LinearLayout x=card(body);action(x,s.optString("title")+" · "+Store.array(s,"pairs").length()+" FO",false,()->openSession(s.optString("id")));}}
-        heading(body,"Lavorazioni / chiusure");JSONArray a=j.optJSONArray("closures");if(a!=null)for(int i=0;i<a.length();i++){JSONObject x=Store.item(a,i);final int index=i;LinearLayout r=card(body);add(r,text(x.optString("type")+" · "+x.optString("element"),18,INK,true));note(r,x.optString("cable")+" · "+x.optInt("joints")+" giunzioni\n"+x.optString("work")+"\n"+x.optString("date"));CheckBox done=new CheckBox(this);done.setText("Chiusura completata");done.setChecked(x.optBoolean("done"));add(r,done);done.setOnCheckedChangeListener((v,b)->apply(()->Store.put(x,"done",b)));action(r,"Rimuovi registrazione",false,()->confirm("Rimuovere lavorazione?",x.optString("element"),()->apply(()->a.remove(index))));}
+        heading(body,"Lavorazioni / chiusure");JSONArray a=j.optJSONArray("closures");if(a!=null)for(int i=0;i<a.length();i++){JSONObject x=Store.item(a,i);final int index=i;LinearLayout r=card(body);add(r,text(x.optString("type")+" · "+x.optString("element"),18,INK,true));action(r,"Apri scheda elemento",true,()->openElement(j,x));note(r,x.optString("cable")+" · "+x.optInt("joints")+" giunzioni\n"+x.optString("work")+"\n"+x.optString("date"));CheckBox done=new CheckBox(this);done.setText("Chiusura completata");done.setChecked(x.optBoolean("done"));add(r,done);done.setOnCheckedChangeListener((v,b)->apply(()->Store.put(x,"done",b)));action(r,"Rimuovi registrazione",false,()->confirm("Rimuovere lavorazione?",x.optString("element"),()->{if(elementInUse(j,x)){error(new IllegalArgumentException("Elemento collegato a foto o sessioni: rimuovi prima i collegamenti."));return;}apply(()->a.remove(index));}));}
         heading(body,"Documenti");docList(j.optString("id"));
     }
     private void newClosure(JSONObject j){
-        LinearLayout p=form();Spinner type=spinner(p,"Tipo elemento",Arrays.asList("ROE","PTE","Giunto di linea","Muffola","ARLO","PFS","Altro"));
+        LinearLayout p=form();Spinner type=spinner(p,"Tipo elemento",Arrays.asList("ROE","PTE","Giunto di linea","Muffola","ARLO","PFS","PTA","Armadio","Pozzetto","POP","Altro"));
         EditText element=field(p,"Codice elemento / indirizzo","",false),cable=field(p,"Cavo / attestazione / spillamento","",false),count=field(p,"Numero giunzioni","0",true),work=field(p,"Lavorazione e note","",false);
-        dialog("Registra lavorazione",p,"Salva",()->{int n=num(count);if(n<0||n>10000)throw new IllegalArgumentException("Quantità non valida");JSONObject x=Store.obj("type",type.getSelectedItem().toString(),"element",required(element),"cable",str(cable),"joints",n,"work",required(work),"date",new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm",Locale.ITALY).format(new Date()),"done",false);mutate(()->{JSONArray a=j.optJSONArray("closures");if(a==null){a=new JSONArray();Store.put(j,"closures",a);}a.put(x);});});
+        dialog("Nuovo elemento / lavorazione",p,"Salva",()->{int n=num(count);if(n<0||n>10000)throw new IllegalArgumentException("Quantità non valida");JSONObject x=Store.obj("id",Store.id(),"type",type.getSelectedItem().toString(),"element",required(element),"cable",str(cable),"joints",n,"work",str(work),"date",new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm",Locale.ITALY).format(new Date()),"done",false);mutate(()->{JSONArray a=j.optJSONArray("closures");if(a==null){a=new JSONArray();Store.put(j,"closures",a);}a.put(x);});});
     }
     private void diagrams(){
         action(body,"+ Importa PDF o immagine",true,()->pickDoc(""));heading(body,"Sinottici virtuali");note(body,"Schema a stella generato dalle giunzioni. Non sostituisce una planimetria di rete.");
-        for(int i=0;i<sessions().length();i++){JSONObject s=Store.item(sessions(),i);LinearLayout c=card(body);add(c,text(s.optString("title"),19,INK,true));FiberRules.Cable a=Store.readCable(s.optJSONObject("source"));TextView source=text(a.name+" · "+a.total+" FO",17,WHITE,true);pad(source,12);source.setGravity(Gravity.CENTER);source.setBackground(bg(BLUE,8));add(c,source);JSONArray targets=Store.array(s,"targets"),pairs=Store.array(s,"pairs");
+        for(int i=0;i<sessions().length();i++){JSONObject s=Store.item(sessions(),i);LinearLayout c=card(body);add(c,text(s.optString("title"),19,INK,true));FiberRules.Cable a=Store.readCable(s.optJSONObject("source"));TextView source=text("IN · "+a.name+" · "+a.total+" FO",17,WHITE,true);pad(source,12);source.setGravity(Gravity.CENTER);source.setBackground(bg(BLUE,8));add(c,source);note(c,cableLabel(s.optJSONObject("source")));JSONArray targets=Store.array(s,"targets"),pairs=Store.array(s,"pairs");
             for(int j=0;j<targets.length();j++){JSONObject t=Store.item(targets,j);FiberRules.Cable target=Store.readCable(t);int n=0,done=0;for(int k=0;k<pairs.length();k++){JSONObject x=Store.item(pairs,k);if(t.optString("id").equals(x.optString("target"))){n++;if(x.optBoolean("done"))done++;}}
-                TextView branch=text("│\n├── "+target.name+" · "+target.total+" FO\n     "+done+"/"+n+" giunzioni",15,INK,false);pad(branch,8);add(c,branch);}
+                TextView branch=text("│\n├── OUT · "+target.name+" · "+target.total+" FO\n     "+cableLabel(t)+"\n     "+done+"/"+n+" giunzioni",15,INK,false);pad(branch,8);add(c,branch);}
             action(c,"Apri dettaglio fibre",false,()->openSession(s.optString("id")));
         }
         heading(body,"Documenti importati");docList(null);
     }
-    private void docList(String filter){for(int i=0;i<documents().length();i++){JSONObject d=Store.item(documents(),i);if(filter!=null&&!filter.equals(d.optString("job")))continue;LinearLayout r=card(body);add(r,text(d.optString("name"),17,INK,true));note(r,jobName(d.optString("job")));action(r,"Apri documento",false,()->openDoc(d));final int idx=i;action(r,"Elimina allegato",false,()->confirm("Eliminare allegato?",d.optString("name"),()->{try{File f=store.file(d);mutate(()->documents().remove(idx));f.delete();render();}catch(Exception e){error(e);}}));}}
+    private void docList(String filter){for(int i=0;i<documents().length();i++){JSONObject d=Store.item(documents(),i);if(filter!=null&&!filter.equals(d.optString("job")))continue;LinearLayout r=card(body);add(r,text(d.optString("name"),17,INK,true));note(r,jobName(d.optString("job"))+(d.optString("element").isEmpty()?"":" · "+elementName(d.optString("job"),d.optString("element"))));if(d.optBoolean("gpsPhoto")){note(r,gpsDetails(d));if(d.has("lat"))action(r,"Apri posizione su mappa",false,()->map(d));}action(r,"Apri documento",false,()->openDoc(d));final int idx=i;action(r,"Elimina allegato",false,()->confirm("Eliminare allegato?",d.optString("name"),()->{try{File f=store.file(d);mutate(()->documents().remove(idx));f.delete();render();}catch(Exception e){error(e);}}));}}
     private void pickDoc(String job){docJob=job;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/pdf","image/*"});startActivityForResult(i,PICK_DOC);}
     private void openDoc(JSONObject d){try{File f=store.file(d);if(!f.isFile())throw new IOException("Documento mancante");Uri uri=FileProvider.getUriForFile(this,getPackageName()+".files",f);Intent i=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,d.optString("mime","application/pdf")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(i,"Apri sinottico"));}catch(Exception e){error(e);}}
     private String displayName(Uri u){try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return c.getString(0);}catch(Exception ignored){}return "Documento";}
@@ -271,9 +279,68 @@ public class MainActivity extends Activity {
         new Thread(()->{Exception problem=null;try{work.run();}catch(Exception e){problem=e;}final Exception error=problem;runOnUiThread(()->{busy=false;if(isFinishing()||isDestroyed())return;d.dismiss();render();if(error!=null)error(error);else toast("Operazione completata");});}).start();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(result!=RESULT_OK||data==null||data.getData()==null||store==null)return;Uri uri=data.getData();
+        super.onActivityResult(request,result,data);if(request==GPS_PHOTO){if(gpsCamera!=null)gpsCamera.result(result);return;}if(result!=RESULT_OK||data==null||data.getData()==null||store==null)return;Uri uri=data.getData();
         if(request==EXPORT){io("Esportazione backup…",()->store.exportZip(getContentResolver().openOutputStream(uri)));return;}
         if(request==RESTORE){io("Ripristino backup…",()->store.restore(getContentResolver().openInputStream(uri)));return;}
         if(request==PICK_DOC){String mime=getContentResolver().getType(uri);if(mime==null||!(mime.equals("application/pdf")||mime.startsWith("image/"))){error(new IllegalArgumentException("Scegli un PDF o un'immagine"));return;}String name=displayName(uri),job=docJob;io("Importazione documento…",()->{String file=store.addDocument(getContentResolver().openInputStream(uri));try{mutate(()->documents().put(Store.obj("id",Store.id(),"name",name,"mime",mime,"file",file,"job",job)));}catch(Exception e){new File(store.docs,file).delete();throw e;}});}
     }
+
+    private String cableLabel(JSONObject o){if(o==null)return "";String q=o.optString("quartine"),e=o.optString("endpoint");return (q.isEmpty()?"":"Quartine: "+q)+(e.isEmpty()?"":(q.isEmpty()?"":" · ")+"Elemento: "+e);}
+    private JSONObject element(String jobId,String elementId){
+        JSONObject j=Store.find(jobs(),jobId);if(j==null||elementId.isEmpty())return null;JSONArray a=j.optJSONArray("closures");return a==null?null:Store.find(a,elementId);
+    }
+    private String elementName(String j,String id){JSONObject x=element(j,id);return x==null?"Elemento non disponibile":x.optString("type")+" "+x.optString("element");}
+    private String ensureElement(JSONObject x){String id=x.optString("id");if(id.isEmpty()){id=Store.id();final String key=id;mutate(()->Store.put(x,"id",key));}return id;}
+    private boolean elementInUse(JSONObject j,JSONObject x){String id=x.optString("id");if(id.isEmpty())return false;for(JSONArray a:new JSONArray[]{sessions(),documents()})for(int i=0;i<a.length();i++){JSONObject v=Store.item(a,i);if(id.equals(v.optString("element"))&&j.optString("id").equals(v.optString("job")))return true;}return false;}
+    private void openElement(JSONObject j,JSONObject x){try{String id=ensureElement(x);selectedJob=j.optString("id");selectedElement=id;go("Elemento");}catch(Exception e){error(e);}}
+    private String selectedElement="";
+    private void elementPage(){
+        JSONObject j=job(),x=element(selectedJob,selectedElement);if(j==null||x==null){note(body,"Elemento non disponibile");action(body,"Cantieri",false,()->go("Cantieri"));return;}
+        LinearLayout c=card(body);add(c,text(elementName(selectedJob,selectedElement),23,INK,true));note(c,j.optString("name")+" · "+j.optString("city")+"\n"+x.optString("work"));
+        action(c,"GPS Map Camera · scatta foto",true,()->gpsCamera.start(selectedJob,selectedElement,elementName(selectedJob,selectedElement)));
+        action(c,"+ Sessione IN / OUT",false,()->newSession(selectedJob,selectedElement,elementName(selectedJob,selectedElement)));
+        action(c,"← Cantiere",false,()->go("Cantiere"));
+        heading(body,"Sessioni collegate");for(int i=0;i<sessions().length();i++){JSONObject v=Store.item(sessions(),i);if(selectedJob.equals(v.optString("job"))&&selectedElement.equals(v.optString("element")))action(body,v.optString("title")+" · "+Store.array(v,"pairs").length()+" giunzioni",false,()->openSession(v.optString("id")));}
+        heading(body,"Foto e posizione");int n=0;for(int i=documents().length()-1;i>=0;i--){JSONObject d=Store.item(documents(),i);if(selectedJob.equals(d.optString("job"))&&selectedElement.equals(d.optString("element"))){photoCard(d);n++;}}if(n==0)note(body,"Nessuna foto associata.");
+    }
+    private void linkSession(JSONObject s){
+        LinearLayout p=form();List<String> labels=new ArrayList<>(),js=new ArrayList<>();List<JSONObject> elements=new ArrayList<>();
+        labels.add("Nessun elemento");js.add(s.optString("job"));elements.add(null);
+        for(int i=0;i<jobs().length();i++){JSONObject j=Store.item(jobs(),i);JSONArray a=j.optJSONArray("closures");if(a==null)continue;for(int k=0;k<a.length();k++){JSONObject x=Store.item(a,k);labels.add(j.optString("name")+" · "+x.optString("type")+" "+x.optString("element"));js.add(j.optString("id"));elements.add(x);}}
+        Spinner pick=spinner(p,"Elemento di rete",labels);dialog("Collega sessione",p,"Collega",()->{int i=pick.getSelectedItemPosition();JSONObject x=elements.get(i);String id=x==null?"":ensureElement(x);mutate(()->{Store.put(s,"job",js.get(i));Store.put(s,"element",id);});});
+    }
+    private void cameraPage(){
+        LinearLayout c=card(body);add(c,text("GPS Map Camera",22,INK,true));note(c,"Foto con coordinate, data, precisione e riferimento elemento. La posizione viene rilevata dopo lo scatto; puoi salvare senza GPS se non è disponibile.");
+        action(c,"+ Scatta per elemento",true,this::choosePhotoElement);
+        heading(body,"Foto geolocalizzate");int count=0;for(int i=documents().length()-1;i>=0;i--){JSONObject d=Store.item(documents(),i);if(d.optBoolean("gpsPhoto")){photoCard(d);count++;}}if(count==0)note(body,"Nessuna foto. Crea un elemento nel cantiere e scatta.");
+    }
+    private void choosePhotoElement(){
+        List<String> names=new ArrayList<>(),ids=new ArrayList<>();List<JSONObject> els=new ArrayList<>();
+        for(int i=0;i<jobs().length();i++){JSONObject j=Store.item(jobs(),i);JSONArray a=j.optJSONArray("closures");if(a==null)continue;for(int k=0;k<a.length();k++){JSONObject x=Store.item(a,k);names.add(j.optString("name")+" · "+x.optString("type")+" "+x.optString("element"));ids.add(j.optString("id"));els.add(x);}}
+        if(names.isEmpty()){note(body,"Crea prima un elemento di rete in Cantieri.");action(body,"Apri cantieri",false,()->go("Cantieri"));return;}
+        new AlertDialog.Builder(this).setTitle("Associa foto a elemento").setItems(names.toArray(new String[0]),(d,i)->{try{JSONObject x=els.get(i);String id=ensureElement(x);gpsCamera.start(ids.get(i),id,x.optString("type")+" "+x.optString("element"));}catch(Exception e){error(e);}}).setNegativeButton("Annulla",null).show();
+    }
+    private String gpsDetails(JSONObject d){return d.optString("capturedAt")+(d.has("lat")?String.format(Locale.US," · %.6f, %.6f · ±%.0f m",d.optDouble("lat"),d.optDouble("lon"),d.optDouble("accuracy")):" · GPS non disponibile");}
+    private void map(JSONObject d){
+        if(!d.has("lat")||!d.has("lon"))return;
+        String pos=String.format(Locale.US,"%.6f,%.6f",d.optDouble("lat"),d.optDouble("lon"));
+        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("geo:"+pos+"?q="+Uri.encode(pos+" ("+elementName(d.optString("job"),d.optString("element"))+")"))));}
+        catch(ActivityNotFoundException e){error(new IllegalArgumentException("Nessuna app mappe installata. Coordinate: "+pos));}
+    }
+    private void photoCard(JSONObject d){
+        LinearLayout c=card(body);add(c,text(elementName(d.optString("job"),d.optString("element")),17,INK,true));note(c,gpsDetails(d));
+        try{BitmapFactory.Options opts=new BitmapFactory.Options();opts.inSampleSize=8;Bitmap bitmap=BitmapFactory.decodeFile(store.file(d).getAbsolutePath(),opts);if(bitmap!=null){ImageView iv=new ImageView(this);iv.setImageBitmap(bitmap);iv.setAdjustViewBounds(true);iv.setMaxHeight(dp(200));iv.setScaleType(ImageView.ScaleType.FIT_CENTER);add(c,iv);}}catch(Exception ignored){}
+        action(c,"Apri foto",false,()->openDoc(d));if(d.has("lat"))action(c,"Apri posizione su mappa",false,()->map(d));
+        action(c,"Condividi foto",false,()->{try{Uri u=FileProvider.getUriForFile(this,getPackageName()+".files",store.file(d));Intent i=new Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM,u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);i.setClipData(ClipData.newRawUri("Foto elemento",u));startActivity(Intent.createChooser(i,"Condividi foto"));}catch(Exception e){error(e);}});
+    }
+    void cameraError(Exception e){error(e);}
+    void cameraSave(File stamped,String job,String element,String label,String date,android.location.Location fix){
+        io("Salvataggio foto GPS…",()->{String file=store.addDocument(new FileInputStream(stamped));try{
+            JSONObject d=Store.obj("id",Store.id(),"name",label+" · "+date,"mime","image/jpeg","file",file,"job",job,"element",element,"gpsPhoto",true,"capturedAt",date);
+            if(fix!=null){Store.put(d,"lat",fix.getLatitude());Store.put(d,"lon",fix.getLongitude());Store.put(d,"accuracy",(double)fix.getAccuracy());Store.put(d,"fixTime",fix.getTime());}
+            mutate(()->documents().put(d));}catch(Exception e){new File(store.docs,file).delete();throw e;}finally{stamped.delete();}});
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==GPS_PERMISSION&&gpsCamera!=null)gpsCamera.permissionResult();}
+    @Override protected void onDestroy(){if(gpsCamera!=null)gpsCamera.close();super.onDestroy();}
+
 }
