@@ -65,12 +65,14 @@ final class Store {
         return file;
     }
     File file(JSONObject d){String f=d.optString("file");checkFile(f);return new File(docs,f);}
+    static boolean includeInBackup(JSONObject d){return !d.optString("mime").startsWith("image/")||d.optBoolean("backup",false);}
     void exportZip(OutputStream target) throws Exception {
         if(target==null)throw new IOException("Destinazione non disponibile");
         try(ZipOutputStream zip=new ZipOutputStream(target)){
-            byte[] json=data.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);long total=json.length;
+            JSONObject snapshot=new JSONObject(data.toString());JSONArray selected=new JSONArray(),all=array(snapshot,"documents");for(int i=0;i<all.length();i++){JSONObject d=item(all,i);if(includeInBackup(d))selected.put(d);}put(snapshot,"documents",selected);
+            byte[] json=snapshot.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);long total=json.length;
             zip.putNextEntry(new ZipEntry("mesa.json"));zip.write(json);zip.closeEntry();
-            JSONArray a=array(data,"documents");
+            JSONArray a=selected;
             for(int i=0;i<a.length();i++){JSONObject d=item(a,i);File f=file(d);if(!f.isFile())throw new IOException("Allegato mancante: "+d.optString("name"));
                 total+=f.length();if(total>LIMIT)throw new IOException("Backup oltre 100 MB");
                 zip.putNextEntry(new ZipEntry("documents/"+f.getName()));try(InputStream in=new FileInputStream(f)){copy(in,zip,SINGLE);}zip.closeEntry();}

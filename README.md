@@ -1,4 +1,4 @@
-# MESA Field Assistant — Android MVP 0.2.0
+# MESA Field Assistant — Android MVP 0.3.0
 
 Assistente offline per giuntisti fibra ottica, con menu laterale in stile Telegram. Android nativo Java, nessun framework web. Il repository è pubblico: non caricare sinottici reali, foto di rete, credenziali, backup o dati dei clienti.
 
@@ -19,3 +19,7 @@ Verifica profili cavo con foto, editor grafico di sinottici con nodi e tratte, G
 
 ## 0.2 — elementi, IN/OUT e foto GPS
 Scheda elemento stabile nel cantiere (ROE/PTE/PTA/ARLO/GL/muffola/PFS/armadio/pozzetto/POP); collegamento sessioni esistenti, nuovi cavi IN/OUT con quartine e riferimento elemento. GPS Map Camera delega lo scatto alla fotocamera Android tramite FileProvider, acquisisce la posizione dopo lo scatto (permesso facoltativo), salva una JPEG timbrata nell'archivio privato e include coordinate/precisione nei dati del backup. La mappa viene aperta esplicitamente tramite un'app esterna; nessun servizio cartografico contattato automaticamente e nessuna mini-mappa reale impressa nella foto. Immagine ridimensionata a massimo circa 2560 px; originale temporaneo rimosso dopo il salvataggio. Verificare precisione e tempi prima di usare la foto come prova documentale.
+
+## 0.3 — cantiere, rapporti e Drive
+Note tecniche in stile Valdobbiadene: elemento per elemento, ramo/quartine, posa, attestazioni, spillamenti, giunzioni, stato e impedimenti; riepilogo modificabile prima di esportare un PDF paginato o condividere via email. Allegati classificati (sinottico, mappatura, foto e documenti); mappa locale schematica delle coordinate delle foto, apertura in app cartografica. KML/GPX/GeoJSON importabili come allegati, non interpretati come livelli GIS. La foto viene inclusa nel backup solo dopo consenso (foto preesistenti escluse per impostazione iniziale). Il ripristino sostituisce l'archivio; le foto escluse non saranno presenti nel backup.
+Drive: abilita Google Drive API nel progetto Google Cloud e configura il client OAuth Android e SHA-1 (vedi sopra). L'app richiede il permesso drive.file, crea o riutilizza una cartella propria "MESA Field Assistant" e pubblica snapshot ZIP datati senza sovrascrivere precedenti; ripristino esplicito dall'ultimo snapshot. Nessuna fusione multiutente o sync continua. Il backup è non cifrato: usa soltanto un account aziendale autorizzato. L'invio email avviene tramite condivisione Android con conferma dell'utente, non invio automatico.
