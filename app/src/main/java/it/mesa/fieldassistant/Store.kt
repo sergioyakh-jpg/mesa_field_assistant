@@ -55,5 +55,5 @@ class Store(context:Context) {
         @JvmStatic fun includeInBackup(d:JSONObject)=!d.optString("mime").startsWith("image/")||d.optBoolean("backup",false)
     }
 }
-fun JSONArray.items():List<JSONObject>=(0 until length()).map{Store.item(this,it)}
+fun JSONArray.items():List<JSONObject> =(0 until length()).map{Store.item(this,it)}
 fun JSONObject.arr(key:String):JSONArray=optJSONArray(key)?:JSONArray().also{put(key,it)}

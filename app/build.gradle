@@ -6,8 +6,8 @@ android {
         applicationId 'it.mesa.fieldassistant'
         minSdk 26
         targetSdk 34
-        versionCode 5
-        versionName '0.5.0-compose'
+        versionCode 6
+        versionName '0.6.0-kotlin'
         def client = providers.gradleProperty('MESA_GOOGLE_CLIENT_ID').orElse('').get()
         resValue 'string', 'google_client_id', client
     }
